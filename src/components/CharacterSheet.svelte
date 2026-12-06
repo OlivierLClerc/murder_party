@@ -106,7 +106,7 @@
     display: block;
     width: 100%;
     aspect-ratio: 3/4;
-    object-fit: cover;
+    object-fit: contain;
     background: var(--character-accent);
   }
   .portrait-placeholder {
@@ -267,14 +267,11 @@
     }
     .portrait-column {
       position: static;
+      align-self: stretch;
       padding: 12px 0 0 16px;
     }
     .portrait-frame::before {
       inset: -13px 20px 25px -16px;
-    }
-    .portrait {
-      aspect-ratio: 4/4.7;
-      object-position: center 38%;
     }
     figcaption {
       font-size: 0.6rem;
