@@ -1,17 +1,17 @@
 # Validation de livraison — 6 décembre 2026
 
-Le projet a été vérifié localement sous Windows, Node.js 24 et Chromium, puis sur le backend Supabase de développement. Les migrations `202612060002_press_anonymous.sql` et `202612060003_game_rules.sql`, ainsi que la fonction `upload-anonymous-image`, sont déployées en complément du socle initial. Les contrôles réels Auth, Realtime, Storage, anonymat, Presse et règles partagées ont réussi. Le logo fourni est intégré, les champs d'identité de la fiche sont disposés verticalement et la mention « POUR VOUS UNIQUEMENT » est retirée. Le frontend n'a pas été poussé ni publié sur GitHub Pages lors de cette livraison.
+Le projet a été vérifié localement sous Windows, Node.js 24 et Chromium, puis sur le backend Supabase de développement. Les migrations `202612060002_press_anonymous.sql`, `202612060003_game_rules.sql` et `202612060004_character_role.sql`, ainsi que la fonction `upload-anonymous-image`, sont déployées en complément du socle initial. Les contrôles réels Auth, Realtime, Storage, anonymat, Presse, règles partagées et rôle libre des personnages ont réussi. La fiche remplace Sexe, Âge et Prénom par un champ Rôle multiligne, éditable par le MJ. Le frontend n'a pas été poussé ni publié sur GitHub Pages lors de cette livraison.
 
 | Vérification                                                     | Résultat                                                                                                                        |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | TypeScript et Svelte                                             | Aucun défaut ni avertissement                                                                                                   |
-| Tests unitaires, configuration, codes, reprise du seed et Presse | 55 tests réussis dans 8 fichiers                                                                                                |
+| Tests unitaires, configuration, codes, reprise du seed et Presse | 60 tests réussis dans 8 fichiers                                                                                                |
 | Auth, Realtime et Storage réels                                  | Assertions réussies, dont images anonymes, réessais, Presse, changements de rôle et révocation                                  |
 | Initialisation Supabase                                          | 11 personnages, 11 participants actifs avec fiche attribuée, dont PRESS 01 / PRESS 02, 13 conversations et 11 codes sauvegardés |
 | Extension du seed de neuf à onze participants                    | Deux personnages Presse ajoutés ; les neuf codes originaux sont vérifiés inchangés                                              |
 | Nettoyage des tests distants                                     | Aucune partie TEST restante après le scénario                                                                                   |
-| PostgreSQL embarqué / politiques RLS                             | 185 assertions réussies                                                                                                         |
-| Parcours navigateur Chromium                                     | 18 scénarios réussis                                                                                                            |
+| PostgreSQL embarqué / politiques RLS                             | 211 assertions réussies                                                                                                         |
+| Parcours navigateur Chromium                                     | 20 scénarios réussis                                                                                                            |
 | Fonctions Edge en TypeScript strict                              | Vérification réussie                                                                                                            |
 | Compilation Vite de production                                   | Réussie                                                                                                                         |
 | Chargement sous `/murder_party/`                                 | Ressources locales HTTP 200, aucune erreur JavaScript                                                                           |
@@ -40,6 +40,8 @@ Le projet a été vérifié localement sous Windows, Node.js 24 et Chromium, pui
 16. La même protection fonctionne avec une notification différée : la comparaison atomique de la version de référence bloque l'écrasement.
 17. Une mise à jour de l'ancienne partie pendant le chargement d'une nouvelle ne rétablit pas l'ancienne sélection.
 18. Depuis une carte personnage, une création d'accès lente bloque les doubles soumissions. Le code retourné reste affiché même si le rafraîchissement échoue ; le joueur n'est créé qu'une fois.
+19. Rôle libre : aperçu, sauvegarde, mise à jour dans l'onglet joueur, rechargement et effacement. Le HTML est affiché comme texte, les autres sections et le vrai prénom dans la messagerie sont conservés.
+20. Modifier le rôle libre d'un personnage Presse conserve sa permission distincte et sa boîte de réception en lecture seule.
 
 Ces échanges entre onglets utilisent la démonstration locale. Playwright démarre un serveur de démonstration dédié sur le port 5175 et utilise un seul worker ; les parcours ne dépendent pas du serveur de développement connecté à Supabase. Ils vérifient les interfaces et ne sont pas présentés comme une validation de Supabase Realtime.
 
@@ -65,10 +67,12 @@ La compilation de production configurée a été servie sous `/murder_party/`. L
 
 Le défaut `(message_attachments || []).map is not a function` a été reproduit par son contrat PostgREST objet/null, puis corrigé dans l'adaptateur. Huit tests utilisent le véritable SDK et le dépôt Supabase avec des réponses HTTP interceptées : objet, absence, tableau compatible, signature des URL, auteurs et erreurs. Un parcours du frontend de production connecté à Supabase a ensuite envoyé une image dans une partie temporaire, chargé son URL signée, ouvert la vue agrandie puis retrouvé l'image après rechargement. L'image et la partie de test ont été supprimées à la fin ; les conversations existantes ne sont pas modifiées.
 
+La migration du rôle libre est validée dans PostgreSQL embarqué et sur Supabase : texte multiligne, limite de 2 000 caractères Unicode, champ vide, rejet des types invalides, préservation du rôle quand un ancien client l'omet et des anciens champs d'identité quand le nouveau client les omet. Les vérifications couvrent aussi l'isolation des fiches, les droits du MJ, le prénom réel du participant, l'accès Presse et l'annulation transactionnelle d'une sauvegarde invalide.
+
 ## À vérifier avant une soirée
 
 - Réexécuter `npm run test:backend` après toute modification des politiques ou des fonctions sur un projet de développement isolé.
-- Vérifier que les trois migrations et les trois fonctions sont déployées avec les mêmes origines CORS autorisées.
+- Vérifier que les quatre migrations et les trois fonctions sont déployées avec les mêmes origines CORS autorisées.
 - Vérifier la restauration après fermeture complète du navigateur.
 - Valider Realtime entre deux appareils ; les sessions distinctes et les règles de Storage ont été testées via leurs API réelles.
 - Tester une coupure Internet sur téléphone, le retour au premier plan et les réessais d'upload.

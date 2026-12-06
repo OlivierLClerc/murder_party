@@ -56,6 +56,12 @@ Les fonctions `can_conversation`, `can_message` et `can_send_conversation` sépa
 
 L'anonymat concerne l'application, les API utilisateur et Realtime, y compris le compte MJ. L'opérateur ayant un accès administrateur direct au projet Supabase peut lire la correspondance dans le schéma privé. Il ne s'agit pas d'une protection contre cet opérateur. Les informations que l'auteur inclut dans le texte ou l'image peuvent aussi l'identifier.
 
+## Rôle du personnage
+
+La migration `202612060004_character_role.sql` ajoute `characters.role_description`, exposé comme `Character.roleDescription` dans le frontend. Ce texte facultatif, vide par défaut, accepte plusieurs lignes et au plus 2 000 caractères Unicode. Le MJ le modifie dans **Administration → Personnages → Modifier la fiche** ; la fiche affiche désormais **Rôle** à la place des champs fictifs **Sexe**, **Âge** et **Prénom**.
+
+Les colonnes historiques `sex`, `age` et `first_name` sont conservées. Une sauvegarde ancienne qui omet `roleDescription` conserve le rôle existant ; une chaîne vide l'efface. Les données de démonstration sans ce champ s'affichent avec un rôle vide, sans réinitialisation. Le prénom réel du participant, utilisé dans les messages, et la case `characters.is_press`, qui accorde les droits Presse, ne dépendent pas de ce texte. Cette évolution utilise `save_character` et ne nécessite aucun nouveau déploiement de fonction Edge.
+
 ## Règles communes de la partie
 
 La migration `202612060003_game_rules.sql` ajoute `games.rules`, un tableau JSON ordonné de sections `{id, title, content}`. Les anciennes et nouvelles parties commencent avec **Pitch**, **Corruption** et **Objectifs**, sans contenu inventé. Un tableau vide est conservé tel quel. Les données locales existantes reçoivent uniquement ce champ manquant, sans réinitialisation des fiches, conversations ou permissions.
@@ -76,4 +82,4 @@ Ces chemins restent stables lors des nouvelles tentatives. Une image envoyée es
 
 ## Vérification
 
-`tests/messages.test.ts` couvre les égalités d'horodatage, la validation des curseurs et une coupure de 125 messages. `tests/images.test.ts` vérifie les limites d'import, et `tests/demo.test.ts` couvre la cohérence du parcours local, l'anonymat de présentation et les règles de la Presse. Les tests PostgreSQL ajoutent les contrôles sur les champs publics, les tables d'auteurs privées, les propriétaires Storage, les changements de rôle et les compteurs filtrés. Ces tests ne remplacent pas les tests d'intégration Storage, Auth et Realtime avec un projet Supabase réel. Le scénario `scripts/test-backend.mjs` permet cette vérification après application des trois migrations et déploiement des trois Edge Functions.
+`tests/messages.test.ts` couvre les égalités d'horodatage, la validation des curseurs et une coupure de 125 messages. `tests/images.test.ts` vérifie les limites d'import, et `tests/demo.test.ts` couvre la cohérence du parcours local, l'anonymat de présentation et les règles de la Presse. Les tests PostgreSQL ajoutent les contrôles sur les champs publics, les tables d'auteurs privées, les propriétaires Storage, les changements de rôle et les compteurs filtrés. Ces tests ne remplacent pas les tests d'intégration Storage, Auth et Realtime avec un projet Supabase réel. Le scénario `scripts/test-backend.mjs` permet cette vérification après application des quatre migrations et déploiement des trois Edge Functions.

@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import type { Character, Repository } from '../lib/types';
   import { validateImage } from '../lib/images';
+  import { MAX_ROLE_DESCRIPTION_LENGTH, validateRoleDescription } from '../lib/characters';
   import CharacterSheet from './CharacterSheet.svelte';
 
   let {
@@ -17,7 +18,11 @@
   } = $props();
 
   let draft = $state<Character>(
-    untrack(() => ({ isPress: false, ...JSON.parse(JSON.stringify(character)) })),
+    untrack(() => ({
+      isPress: false,
+      roleDescription: '',
+      ...JSON.parse(JSON.stringify(character)),
+    })),
   );
   let preview = $state(false);
   let busy = $state(false);
@@ -64,15 +69,13 @@
     error = '';
     let textSaved = false;
     try {
-      if (!draft.name.trim() || !draft.firstName.trim())
-        throw new Error('Renseignez le nom et le prénom du personnage.');
-      if (!Number.isInteger(draft.age) || draft.age < 0 || draft.age > 150)
-        throw new Error('L’âge doit être compris entre 0 et 150 ans.');
+      if (!draft.name.trim()) throw new Error('Renseignez le nom du personnage.');
+      validateRoleDescription(draft.roleDescription || '');
       if (draft.objectives.some((item) => !Number.isInteger(item.points) || item.points < 0))
         throw new Error('Chaque objectif doit avoir un nombre entier de points positif ou nul.');
       const saved = JSON.parse(JSON.stringify(draft)) as Character;
       saved.name = saved.name.trim();
-      saved.firstName = saved.firstName.trim();
+      saved.roleDescription = saved.roleDescription || '';
       await repository.saveCharacter(saved);
       textSaved = true;
       if (portraitFile) {
@@ -141,14 +144,11 @@
                 placeholder="Nom du personnage"
               />
             </label>
-            <label class="field">
-              Prénom<input required maxlength="80" bind:value={draft.firstName} />
-            </label>
-            <label class="field">
-              Sexe<input maxlength="60" bind:value={draft.sex} placeholder="À renseigner" />
-            </label>
-            <label class="field">
-              Âge<input required type="number" min="0" max="150" step="1" bind:value={draft.age} />
+            <label class="field wide">
+              Rôle<textarea
+                rows="3"
+                maxlength={MAX_ROLE_DESCRIPTION_LENGTH}
+                bind:value={draft.roleDescription}></textarea>
             </label>
             <label class="press-option">
               <input type="checkbox" bind:checked={draft.isPress} disabled={busy} />

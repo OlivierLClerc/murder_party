@@ -14,6 +14,7 @@ import { compressImage, imageDataUrl } from './images';
 import { AccessExpiredError } from './errors';
 import { compareMessages, MESSAGE_PAGE_SIZE, parseMessageCursor } from './messages';
 import { defaultGameRules, gameRules, normalizeGameRules, validateStoredGameRules } from './rules';
+import { validateRoleDescription } from './characters';
 
 // Fictional development fixtures. This module is excluded from a configured production build.
 const STATE_KEY = 'entracte.demo.v1';
@@ -47,6 +48,7 @@ function addPressFixtures(state: DemoState) {
         gameId: GAME_ID,
         name: `PRESS 0${index + 1}`,
         firstName: 'PRESS',
+        roleDescription: '',
         sex: 'X',
         age: 32 + index,
         portrait: `${import.meta.env.BASE_URL}portraits/0${index + 1}.jpg`,
@@ -168,6 +170,7 @@ function initialState(): DemoState {
     gameId: GAME_ID,
     name,
     firstName: name.split(' ')[0],
+    roleDescription: '',
     sex: 'X',
     age: 23 + i,
     portrait: `${import.meta.env.BASE_URL}portraits/${String(i + 1).padStart(2, '0')}.jpg`,
@@ -444,7 +447,10 @@ export function createDemoRepository(): Repository {
         games,
         game,
         participants,
-        characters,
+        characters: characters.map((character) => ({
+          ...character,
+          roleDescription: character.roleDescription ?? '',
+        })),
         conversations,
       });
     },
@@ -594,10 +600,17 @@ export function createDemoRepository(): Repository {
     async saveCharacter(character) {
       requireGM();
       if (!character.name.trim()) throw new Error('Indiquez le nom du personnage.');
+      if (character.roleDescription !== undefined)
+        validateRoleDescription(character.roleDescription);
       update((state) => {
         const index = state.characters.findIndex((c) => c.id === character.id);
-        if (index >= 0) state.characters[index] = structuredClone(character);
-        else state.characters.push(structuredClone(character));
+        const saved = structuredClone({
+          ...character,
+          roleDescription:
+            character.roleDescription ?? state.characters[index]?.roleDescription ?? '',
+        });
+        if (index >= 0) state.characters[index] = saved;
+        else state.characters.push(saved);
       });
     },
     async deleteCharacter(id) {

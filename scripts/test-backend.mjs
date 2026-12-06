@@ -173,6 +173,7 @@ try {
   const a = character(game.id, 'TEST A'),
     b = character(game.id, 'TEST B'),
     other = character(second.id, 'TEST AUTRE');
+  a.age = 37;
   for (const entry of [a, b, other]) ok(await gm.rpc('save_character', { p_character: entry }));
   const pa = await fn(gm, {
     action: 'create',
@@ -259,6 +260,129 @@ try {
     (await outsider.rpc('save_game_rules', { p_game_id: game.id, p_sections: [] })).error?.code,
     '42501',
   );
+  // Both generations of clients share one save RPC: the new UI omits the former
+  // character identity inputs, while older clients know nothing about roles.
+  const roleDescription = 'Lorem ipsum.\n\nDeuxième ligne : <texte> & caractères 🌟.';
+  const roleOnly = { ...a, roleDescription };
+  delete roleOnly.firstName;
+  delete roleOnly.sex;
+  delete roleOnly.age;
+  assert.equal(
+    ok(await gm.from('characters').select('role_description').eq('id', a.id).single())
+      .role_description,
+    '',
+  );
+  ok(await gm.rpc('save_character', { p_character: roleOnly }));
+  assert.deepEqual(
+    ok(
+      await alice
+        .from('characters')
+        .select('role_description,first_name,sex,age')
+        .eq('id', a.id)
+        .single(),
+    ),
+    { role_description: roleDescription, first_name: a.firstName, sex: a.sex, age: 37 },
+  );
+  assert.equal(
+    ok(await alice.from('participants').select('first_name').eq('id', pa.participant.id).single())
+      .first_name,
+    'Alice',
+  );
+  for (const client of [bob, outsider, anonymous]) {
+    empty(await client.from('characters').select('role_description').eq('id', a.id));
+  }
+  for (const client of [alice, outsider, anonymous]) {
+    assert.equal(
+      (await client.rpc('save_character', { p_character: roleOnly })).error?.code,
+      '42501',
+    );
+  }
+  ok(await gm.rpc('save_character', { p_character: a }));
+  assert.equal(
+    ok(await alice.from('characters').select('role_description').eq('id', a.id).single())
+      .role_description,
+    roleDescription,
+    'An older client must preserve the newer role field',
+  );
+  ok(await gm.rpc('save_character', { p_character: { ...roleOnly, roleDescription: '' } }));
+  assert.equal(
+    ok(await alice.from('characters').select('role_description').eq('id', a.id).single())
+      .role_description,
+    '',
+  );
+  ok(await gm.rpc('save_character', { p_character: roleOnly }));
+  for (const invalidRole of [null, 42, false, {}, [], 'x'.repeat(2001)]) {
+    assert.equal(
+      (
+        await gm.rpc('save_character', {
+          p_character: { ...roleOnly, roleDescription: invalidRole },
+        })
+      ).error?.code,
+      '22023',
+    );
+  }
+  assert.equal(
+    (
+      await admin
+        .from('characters')
+        .update({ role_description: 'x'.repeat(2001) })
+        .eq('id', a.id)
+    ).error?.code,
+    '23514',
+  );
+  assert.equal(
+    (
+      await gm.rpc('save_character', {
+        p_character: {
+          ...roleOnly,
+          roleDescription: 'MUST ROLLBACK ROLE',
+          objectives: [{ id: randomUUID(), description: 'Invalid', points: -1 }],
+        },
+      })
+    ).error?.code,
+    '23514',
+  );
+  assert.equal(
+    ok(await alice.from('characters').select('role_description').eq('id', a.id).single())
+      .role_description,
+    roleDescription,
+    'Rejected role writes and invalid children leave the existing role intact',
+  );
+  const roleNewCharacter = {
+    id: randomUUID(),
+    gameId: game.id,
+    name: 'TEST ROLE ONLY',
+    roleDescription,
+    isPress: true,
+  };
+  ok(await gm.rpc('save_character', { p_character: roleNewCharacter }));
+  assert.deepEqual(
+    ok(
+      await gm
+        .from('characters')
+        .select('first_name,sex,age,role_description,is_press')
+        .eq('id', roleNewCharacter.id)
+        .single(),
+    ),
+    { first_name: '', sex: '', age: 25, role_description: roleDescription, is_press: true },
+  );
+  ok(
+    await gm.rpc('save_character', {
+      p_character: { id: roleNewCharacter.id, gameId: game.id, name: 'TEST ROLE RENAMED' },
+    }),
+  );
+  assert.deepEqual(
+    ok(
+      await gm
+        .from('characters')
+        .select('role_description,is_press')
+        .eq('id', roleNewCharacter.id)
+        .single(),
+    ),
+    { role_description: roleDescription, is_press: true },
+  );
+  ok(await gm.from('characters').delete().eq('id', roleNewCharacter.id));
+  empty(await gm.from('characters').select('id').eq('id', roleNewCharacter.id));
   assert.equal(ok(await alice.from('characters').select('*')).length, 1);
   assert.equal(ok(await bob.from('characters').select('*'))[0].id, b.id);
   const embeddedCharacter = ok(

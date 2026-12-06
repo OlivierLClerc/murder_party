@@ -15,6 +15,7 @@ import { compressImage } from './images';
 import { AccessExpiredError } from './errors';
 import { MESSAGE_PAGE_SIZE, parseMessageCursor } from './messages';
 import { defaultGameRules, normalizeGameRules, validateStoredGameRules } from './rules';
+import { validateRoleDescription } from './characters';
 
 type Row = Record<string, any>;
 type Result<T> = { data: T; error: { message: string; code?: string } | null };
@@ -104,6 +105,7 @@ export function createSupabaseRepository(url: string, key: string): Repository {
       gameId: r.game_id,
       name: r.name,
       firstName: r.first_name,
+      roleDescription: r.role_description ?? '',
       sex: r.sex,
       age: r.age,
       portrait: await portraitUrl(r.portrait || ''),
@@ -480,6 +482,8 @@ export function createSupabaseRepository(url: string, key: string): Repository {
       );
     },
     async saveCharacter(character) {
+      if (character.roleDescription !== undefined)
+        validateRoleDescription(character.roleDescription);
       const portrait = portraitPaths.get(character.portrait) || character.portrait;
       value(await client.rpc('save_character', { p_character: { ...character, portrait } }));
     },

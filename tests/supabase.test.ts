@@ -128,3 +128,114 @@ describe('Supabase message attachment adapter', () => {
     );
   });
 });
+
+describe('Supabase character role adapter', () => {
+  it.each(['  Journaliste\nResponsable de la rubrique culture.  ', '', undefined])(
+    'loads and saves free-text role %j without changing legacy metadata or participant names',
+    async (roleDescription) => {
+      const userId = '90000000-0000-4000-8000-000000000001';
+      const gameId = conversationId;
+      const characterId = '80000000-0000-4000-8000-000000000001';
+      const user = {
+        id: userId,
+        email: 'gm@example.test',
+        aud: 'authenticated',
+        role: 'authenticated',
+      };
+      let saved: Record<string, unknown> | undefined;
+      const json = (body: unknown) =>
+        new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = new URL(input instanceof Request ? input.url : String(input));
+          if (url.pathname === '/auth/v1/token')
+            return json({
+              access_token: 'test-access-token',
+              refresh_token: 'test-refresh-token',
+              token_type: 'bearer',
+              expires_in: 3600,
+              user,
+            });
+          if (url.pathname === '/auth/v1/user') return json(user);
+          if (url.pathname === '/auth/v1/logout') return json({});
+          if (url.pathname === '/rest/v1/game_masters')
+            return json([{ first_name: 'Maître du jeu' }]);
+          if (url.pathname === '/rest/v1/games')
+            return json([{ id: gameId, name: 'Partie', created_at: '2026-12-06T12:00:00Z' }]);
+          if (url.pathname === '/rest/v1/participants')
+            return json([
+              {
+                id: 'participant',
+                game_id: gameId,
+                user_id: 'player-user',
+                first_name: 'Alice',
+                character_id: characterId,
+                active: true,
+              },
+            ]);
+          if (url.pathname === '/rest/v1/characters')
+            return json([
+              {
+                id: characterId,
+                game_id: gameId,
+                name: 'PERSONNAGE',
+                first_name: 'Ancien prénom de personnage',
+                sex: 'X',
+                age: 37,
+                role_description: roleDescription,
+                portrait: '',
+                accent: '#e8812e',
+                is_press: false,
+                context: 'Contexte conservé',
+                day_of: 'Chronologie conservée',
+                character_relations: [],
+                character_secrets: [],
+                character_objectives: [],
+              },
+            ]);
+          if (url.pathname === '/rest/v1/rpc/conversation_summaries') return json([]);
+          if (url.pathname === '/rest/v1/rpc/save_character') {
+            saved = JSON.parse(String(init?.body)).p_character;
+            return json(null);
+          }
+          throw new Error(`Unexpected mocked HTTP request: ${url.pathname}`);
+        }),
+      );
+      const repo = createSupabaseRepository(origin, 'public-test-key');
+      await repo.loginGM('gm@example.test', 'fake-test-password');
+      try {
+        const snapshot = await repo.load();
+        const character = snapshot.characters[0];
+        expect(character).toMatchObject({
+          roleDescription: roleDescription ?? '',
+          firstName: 'Ancien prénom de personnage',
+          sex: 'X',
+          age: 37,
+        });
+        expect(snapshot.participants[0].firstName).toBe('Alice');
+        await repo.saveCharacter({
+          ...character,
+          roleDescription: ' Nouveau rôle\nAvec une seconde ligne. ',
+        });
+        expect(saved).toMatchObject({
+          roleDescription: ' Nouveau rôle\nAvec une seconde ligne. ',
+          firstName: character.firstName,
+          sex: 'X',
+          age: 37,
+        });
+        const legacyPayload = { ...character };
+        delete legacyPayload.roleDescription;
+        await repo.saveCharacter(legacyPayload);
+        expect(saved).not.toHaveProperty('roleDescription');
+        await repo.saveCharacter({ ...character, roleDescription: '' });
+        expect(saved?.roleDescription).toBe('');
+        await expect(
+          repo.saveCharacter({ ...character, roleDescription: '🎃'.repeat(2001) }),
+        ).rejects.toThrow('2 000');
+      } finally {
+        await repo.logout();
+      }
+    },
+  );
+});

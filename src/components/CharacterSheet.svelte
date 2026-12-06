@@ -26,16 +26,8 @@
       <h1>{character.name}</h1>
       <dl class="identity">
         <div>
-          <dt>Sexe</dt>
-          <dd>{character.sex || '—'}</dd>
-        </div>
-        <div>
-          <dt>Âge</dt>
-          <dd>{character.age} ans</dd>
-        </div>
-        <div>
-          <dt>Prénom</dt>
-          <dd>{character.firstName || '—'}</dd>
+          <dt>Rôle</dt>
+          <dd>{character.roleDescription?.trim() ? character.roleDescription : '—'}</dd>
         </div>
       </dl>
     </header>
@@ -168,6 +160,9 @@
   }
   .identity dd {
     margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    min-width: 0;
     font-size: 0.9rem;
     font-weight: 500;
   }

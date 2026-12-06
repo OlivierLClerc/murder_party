@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDemoRepository } from '../src/lib/demo';
 import { defaultGameRules } from '../src/lib/rules';
+import { freshCharacter } from '../src/lib/characters';
 
 function memoryStorage(): Storage {
   const data = new Map<string, string>();
@@ -120,7 +121,7 @@ describe('local demonstration workflows', () => {
     expect(await repo.getIdentity()).toEqual(identity);
     const player = await repo.load();
     expect(player.game?.name).toBe('Ma partie renommée');
-    expect(player.characters).toEqual([character]);
+    expect(player.characters).toEqual([{ ...character, roleDescription: '' }]);
     const history = await repo.messages(groupId);
     expect(history.find((message) => message.id === namedMessage.id)).toMatchObject({
       ...namedMessage,
@@ -139,6 +140,9 @@ describe('local demonstration workflows', () => {
       legacy.games.map((game) => ({ ...game, rules: defaultGameRules() })),
     );
     expect(upgraded.reads).toEqual(legacy.reads);
+    expect(upgraded.characters.find((value: { id: string }) => value.id === characterId)).toEqual(
+      character,
+    );
     expect(
       upgraded.participants.find((value: { id: string }) => value.id === participantId),
     ).toEqual(participant);
@@ -180,7 +184,10 @@ describe('local demonstration workflows', () => {
       expect(
         restored.participants.find((value) => value.id === retainedParticipant.id)?.active,
       ).toBe(false);
-      expect(restored.characters.find((value) => value.id === characterId)).toEqual(character);
+      expect(restored.characters.find((value) => value.id === characterId)).toEqual({
+        ...character,
+        roleDescription: '',
+      });
       expect(localStorage.getItem('entracte.demo.v1')).toBe(savedAfterEdits);
     }
   });
@@ -192,6 +199,7 @@ describe('local demonstration workflows', () => {
     expect(gm.characters).toHaveLength(11);
     expect(gm.participants).toHaveLength(11);
     expect(gm.characters.filter((character) => character.isPress)).toHaveLength(2);
+    expect(gm.characters.every((character) => character.roleDescription === '')).toBe(true);
     expect(gm.conversations).toHaveLength(12);
     await repo.loginDemo('player', gm.participants[3].id);
     const player = await repo.load();
@@ -240,6 +248,77 @@ describe('local demonstration workflows', () => {
     expect(next.participants).toHaveLength(0);
     expect(next.conversations).toHaveLength(1);
     expect(await repo.messages(next.conversations[0].id)).toHaveLength(0);
+  });
+
+  it('persists multiline roles, preserves omitted values and supports explicit clearing', async () => {
+    const repo = createDemoRepository();
+    await repo.loginDemo('gm');
+    const initial = await repo.load();
+    const original = initial.characters[0];
+    const roleDescription = '  Responsable du journal\nAncien photographe.  ';
+    await repo.saveCharacter({ ...original, roleDescription });
+    const reloaded = (await createDemoRepository().load()).characters.find(
+      (character) => character.id === original.id,
+    )!;
+    expect(reloaded).toEqual({ ...original, roleDescription });
+    const legacyPayload = { ...original, name: 'FICHE RENOMMÉE' };
+    delete legacyPayload.roleDescription;
+    await repo.saveCharacter(legacyPayload);
+    expect(
+      (await repo.load()).characters.find((character) => character.id === original.id),
+    ).toEqual({ ...legacyPayload, roleDescription });
+    const unicodeRole = '🎃'.repeat(2000);
+    await repo.saveCharacter({ ...original, roleDescription: unicodeRole });
+    await expect(
+      repo.saveCharacter({ ...original, roleDescription: '🎃'.repeat(2001) }),
+    ).rejects.toThrow('2 000');
+    await expect(
+      repo.saveCharacter({ ...original, roleDescription: 42 as unknown as string }),
+    ).rejects.toThrow('texte');
+    expect(
+      (await repo.load()).characters.find((character) => character.id === original.id)
+        ?.roleDescription,
+    ).toBe(unicodeRole);
+    await repo.saveCharacter({ ...original, roleDescription: '' });
+    expect(
+      (await createDemoRepository().load()).characters.find(
+        (character) => character.id === original.id,
+      )?.roleDescription,
+    ).toBe('');
+    const fresh = freshCharacter(initial.game!.id);
+    expect(fresh.roleDescription).toBe('');
+    await repo.saveCharacter({ ...fresh, name: 'NOUVEAU PERSONNAGE' });
+    expect(
+      (await repo.load()).characters.find((character) => character.id === fresh.id)
+        ?.roleDescription,
+    ).toBe('');
+  });
+
+  it('keeps role editing GM-only and does not change player names used in chat', async () => {
+    const repo = createDemoRepository();
+    await repo.loginDemo('gm');
+    const initial = await repo.load();
+    const participant = initial.participants[0];
+    const original = initial.characters.find(
+      (character) => character.id === participant.characterId,
+    )!;
+    await repo.saveCharacter({ ...original, roleDescription: 'Un rôle libre distinct du prénom' });
+    expect((await repo.load()).participants.find((entry) => entry.id === participant.id)).toEqual(
+      participant,
+    );
+    await repo.loginDemo('player', participant.id);
+    const player = await repo.load();
+    expect(player.identity.firstName).toBe(participant.firstName);
+    expect(player.characters[0].roleDescription).toBe('Un rôle libre distinct du prénom');
+    await expect(
+      repo.saveCharacter({ ...player.characters[0], roleDescription: 'Modification interdite' }),
+    ).rejects.toThrow('réservé');
+    const group = player.conversations.find((conversation) => conversation.kind === 'group')!;
+    const messageId = crypto.randomUUID();
+    await repo.sendMessage(group.id, 'Bonjour', undefined, messageId);
+    expect(
+      (await repo.messages(group.id)).find((message) => message.id === messageId)?.senderName,
+    ).toBe(participant.firstName);
   });
 
   it('adds defaults to legacy v2 games while preserving existing and deliberately empty rules', async () => {

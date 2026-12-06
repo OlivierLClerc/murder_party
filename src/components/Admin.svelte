@@ -96,6 +96,7 @@
       firstName: '',
       sex: '',
       age: 25,
+      roleDescription: '',
       portrait: '',
       accent: DEFAULT_ACCENT,
       isPress: false,

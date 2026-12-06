@@ -39,9 +39,9 @@ test('character editor persists portrait, ordered entries and informational poin
     .click();
   await page.getByRole('button', { name: 'Créer un personnage' }).click();
   await page.getByLabel('Nom du personnage', { exact: true }).fill('ARI TEST');
-  await page.getByLabel('Prénom', { exact: true }).fill('Ari');
-  await page.getByLabel('Sexe', { exact: true }).fill('X');
-  await page.getByLabel('Âge', { exact: true }).fill('29');
+  await page
+    .getByLabel('Rôle', { exact: true })
+    .fill('Archiviste de la ville\nGardienne des documents anciens.');
   await page
     .getByLabel('Contexte', { exact: true })
     .fill('Lorem **ipsum** dolor sit amet.\n\nConsectetur adipiscing elit.');
@@ -93,7 +93,9 @@ test('character editor persists portrait, ordered entries and informational poin
   await page.getByRole('button', { name: 'Enregistrer la fiche', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('La fiche a été enregistrée.');
   await page.getByRole('button', { name: 'Modifier ARI TEST', exact: true }).click();
-  await expect(page.getByLabel('Âge', { exact: true })).toHaveValue('29');
+  await expect(page.getByLabel('Rôle', { exact: true })).toHaveValue(
+    'Archiviste de la ville\nGardienne des documents anciens.',
+  );
   await expect(page.getByLabel('Personnage', { exact: true }).first()).toHaveValue('Relation bêta');
   await expect(page.getByLabel('Points', { exact: true }).first()).toHaveValue('5');
   await expect(page.getByAltText('Portrait du personnage')).toHaveAttribute(

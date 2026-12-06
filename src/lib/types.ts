@@ -34,6 +34,7 @@ export interface Character {
   gameId: string;
   name: string;
   firstName: string;
+  roleDescription?: string;
   sex: string;
   age: number;
   portrait: string;

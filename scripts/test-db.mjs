@@ -112,6 +112,7 @@ function character(gameId, name) {
 const ca = character(game, 'A'),
   cb = character(game, 'B'),
   cc = character(game2, 'C');
+ca.age = 37;
 for (const [user, c] of [
   [gm, ca],
   [gm, cb],
@@ -134,6 +135,144 @@ const group = (await one("select id from conversations where game_id=$1 and kind
   .id;
 const privateA = (await one('select id from conversations where participant_id=$1', [pa.id])).id;
 const privateB = (await one('select id from conversations where participant_id=$1', [pb.id])).id;
+
+// New clients write narrative roles without the retired character identity inputs.
+// Old clients omit roleDescription and must not erase a role they do not know about.
+check(
+  (await one('select role_description from characters where id=$1', [ca.id])).role_description ===
+    '',
+  'Legacy character payload receives an empty role by default',
+);
+const roleDescription = 'Lorem ipsum.\n\nDeuxième ligne : <texte> & caractères 🌟.';
+const roleOnly = { ...ca, roleDescription };
+delete roleOnly.firstName;
+delete roleOnly.sex;
+delete roleOnly.age;
+await as(gm, null, () => db.query('select save_character($1)', [roleOnly]));
+assert.deepEqual(
+  await one('select role_description,first_name,sex,age from characters where id=$1', [ca.id]),
+  { role_description: roleDescription, first_name: ca.firstName, sex: ca.sex, age: 37 },
+);
+assertions++;
+await as(a, ga, async () => {
+  check(
+    (await one('select role_description from characters where id=$1', [ca.id])).role_description ===
+      roleDescription,
+    'Assigned player reads the complete multiline role as plain text',
+  );
+  check(
+    (await one('select first_name from participants where id=$1', [pa.id])).first_name === 'Alice',
+    'Editing character role never changes the real participant first name',
+  );
+});
+await as(b, gb, async () =>
+  check(
+    (await db.query('select role_description from characters where id=$1', [ca.id])).rows.length ===
+      0,
+    'Another participant cannot read the private role',
+  ),
+);
+await as(gm2, null, async () =>
+  check(
+    (await db.query('select role_description from characters where id=$1', [ca.id])).rows.length ===
+      0,
+    'Another game owner cannot read the private role',
+  ),
+);
+for (const [user, generation, label] of [
+  [a, ga, 'Assigned player cannot edit role'],
+  [gm2, null, 'Another game owner cannot edit role'],
+]) {
+  await fails(user, generation, () => db.query('select save_character($1)', [roleOnly]), label);
+}
+await fails(
+  null,
+  null,
+  () => db.query('select save_character($1)', [roleOnly]),
+  'Anonymous cannot edit role',
+  'anon',
+);
+await as(gm, null, () => db.query('select save_character($1)', [ca]));
+check(
+  (await one('select role_description from characters where id=$1', [ca.id])).role_description ===
+    roleDescription,
+  'Saving an old client payload preserves the current role',
+);
+await as(gm, null, () =>
+  db.query('select save_character($1)', [{ ...roleOnly, roleDescription: '' }]),
+);
+check(
+  (await one('select role_description from characters where id=$1', [ca.id])).role_description ===
+    '',
+  'An explicit empty role clears the text',
+);
+await as(gm, null, () =>
+  db.query('select save_character($1)', [{ ...roleOnly, roleDescription: '🌟'.repeat(2000) }]),
+);
+check(
+  (await one('select char_length(role_description) as length from characters where id=$1', [ca.id]))
+    .length === 2000,
+  'Role length uses Unicode characters, with the 2000-character boundary accepted',
+);
+await as(gm, null, () => db.query('select save_character($1)', [roleOnly]));
+for (const invalidRole of [null, 42, false, {}, [], 'x'.repeat(2001), '🌟'.repeat(2001)]) {
+  await assert.rejects(
+    () =>
+      as(gm, null, () =>
+        db.query('select save_character($1)', [{ ...roleOnly, roleDescription: invalidRole }]),
+      ),
+    { code: '22023' },
+    'Role validation rejects null, nonstring and oversized values',
+  );
+  assertions++;
+}
+await assert.rejects(
+  () =>
+    db.query('update characters set role_description=$1 where id=$2', ['x'.repeat(2001), ca.id]),
+  { code: '23514' },
+  'The role length constraint also protects privileged direct writes',
+);
+assertions++;
+check(
+  (await one('select role_description from characters where id=$1', [ca.id])).role_description ===
+    roleDescription,
+  'Rejected role writes leave the stored value intact',
+);
+const roleNewCharacter = {
+  id: randomUUID(),
+  gameId: game,
+  name: 'ROLE ONLY',
+  roleDescription,
+  isPress: true,
+};
+await as(gm, null, () => db.query('select save_character($1)', [roleNewCharacter]));
+assert.deepEqual(
+  await one('select first_name,sex,age,role_description,is_press from characters where id=$1', [
+    roleNewCharacter.id,
+  ]),
+  { first_name: '', sex: '', age: 25, role_description: roleDescription, is_press: true },
+);
+assertions++;
+await as(gm, null, () =>
+  db.query('select save_character($1)', [
+    { id: roleNewCharacter.id, gameId: game, name: 'ROLE RENAMED' },
+  ]),
+);
+check(
+  (
+    await one('select is_press and role_description=$2 as preserved from characters where id=$1', [
+      roleNewCharacter.id,
+      roleDescription,
+    ])
+  ).preserved,
+  'Omitted press and role fields retain their existing values together',
+);
+await as(gm, null, () => db.query('delete from characters where id=$1', [roleNewCharacter.id]));
+check(
+  (await db.query('select id from characters where id=$1', [roleNewCharacter.id])).rows.length ===
+    0,
+  'A new role-only character can be deleted without leaving a row',
+);
 
 // Shared rules are validated by a table constraint as well as the GM-only RPC.
 const defaultRules = [
@@ -1032,6 +1171,7 @@ await as(b, gb, async () =>
 const invalid = {
   ...ca,
   name: 'MUST ROLLBACK',
+  roleDescription: 'MUST ROLLBACK ROLE',
   objectives: [{ id: randomUUID(), description: 'Invalid', points: -1 }],
 };
 await fails(
@@ -1043,6 +1183,11 @@ await fails(
 check(
   (await one('select name from characters where id=$1', [ca.id])).name === 'A',
   'Atomic save preserved original character',
+);
+check(
+  (await one('select role_description from characters where id=$1', [ca.id])).role_description ===
+    roleDescription,
+  'Invalid child also rolls back the role change in the same character save',
 );
 await db.query('select revoke_access_code($1)', [pa.id]);
 await as(a, ga, async () =>
