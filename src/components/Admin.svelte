@@ -87,6 +87,7 @@
       age: 25,
       portrait: '',
       accent: DEFAULT_ACCENT,
+      isPress: false,
       context: '',
       dayOf: '',
       relations: [],
@@ -464,6 +465,7 @@
                       />{:else}<span>Portrait à ajouter</span>{/if}
                   </div>
                   <h3>{character.name}</h3>
+                  {#if character.isPress}<span class="press-badge">Presse</span>{/if}
                   <p>
                     {snapshot.participants.find((person) => person.characterId === character.id)
                       ?.firstName || 'Non attribué'}
@@ -531,7 +533,11 @@
               onclick={() => onOpenConversation(conversation.id)}
             >
               <span class="conversation-avatar" class:group={conversation.kind === 'group'}>
-                {conversation.kind === 'group' ? 'P' : conversation.title.slice(0, 1).toUpperCase()}
+                {conversation.kind === 'press'
+                  ? 'Pr'
+                  : conversation.kind === 'group'
+                    ? 'P'
+                    : conversation.title.slice(0, 1).toUpperCase()}
               </span>
               <span class="conversation-text">
                 <strong>{conversation.title}</strong><span>
@@ -907,6 +913,16 @@
     margin: 0;
     color: #62685a;
     font-size: 0.875rem;
+  }
+  .press-badge {
+    display: inline-block;
+    margin: 0 0 8px;
+    padding: 4px 8px;
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.3;
   }
   .character-actions {
     display: flex;

@@ -18,6 +18,7 @@ export function freshCharacter(gameId: string): Character {
     age: 25,
     portrait: '',
     accent: DEFAULT_ACCENT,
+    isPress: false,
     context: '',
     dayOf: '',
     relations: [],

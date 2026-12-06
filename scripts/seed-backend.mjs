@@ -81,8 +81,22 @@ async function main() {
       'JUN SEO',
       'ARIA MOON',
       'TAE RIN',
+      'PRESS 01',
+      'PRESS 02',
     ];
-    const realNames = ['Alex', 'Léa', 'Hugo', 'Emma', 'Noé', 'Chloé', 'Louis', 'Jade', 'Sam'];
+    const realNames = [
+      'Alex',
+      'Léa',
+      'Hugo',
+      'Emma',
+      'Noé',
+      'Chloé',
+      'Louis',
+      'Jade',
+      'Sam',
+      'Presse 1',
+      'Presse 2',
+    ];
     const accents = [
       '#dce8ae',
       '#e8c8bc',
@@ -93,6 +107,8 @@ async function main() {
       '#c8d0eb',
       '#e9cbd6',
       '#dddfbc',
+      '#e8812e',
+      '#e8812e',
     ];
     const lorem =
       'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.';
@@ -175,8 +191,9 @@ async function main() {
           firstName: names[index].split(' ')[0],
           sex: index % 2 ? 'F' : 'M',
           age: 23 + index,
-          portrait: `placeholder:${String(index + 1).padStart(2, '0')}`,
+          portrait: `placeholder:${String((index % 9) + 1).padStart(2, '0')}`,
           accent: accents[index],
+          isPress: index >= 9,
           context: `${lorem}\n\n${lorem}`,
           dayOf: lorem,
           relations: [1, 2, 3].map((offset) => ({
@@ -232,7 +249,7 @@ async function main() {
       await sampleMessage(privateChat.id);
     }
     console.log(
-      `Partie de démonstration prête : neuf personnages, neuf participants et dix conversations (${newCharacters} personnages et ${newParticipants} participants créés lors de cette exécution).`,
+      `Partie de démonstration prête : onze personnages, onze participants (dont deux membres de la presse) et treize conversations (${newCharacters} personnages et ${newParticipants} participants créés lors de cette exécution).`,
     );
     console.log(
       'Codes personnels : .local/seed-access.json (fichier local ignoré par Git, à garder confidentiel).',

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createClient } from '@supabase/supabase-js';
 import { validateBackendConfig } from './lib/backend-config.mjs';
 
@@ -50,6 +51,39 @@ async function login(client, code) {
   const value = ok(await client.functions.invoke('access-code-login', { body: { code } }));
   assert.ok(value.session?.access_token);
   ok(await client.auth.setSession(value.session));
+}
+// A real 1×1 white JPEG, generated locally without EXIF or user metadata.
+const jpeg = Buffer.from(
+  '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAABAAEDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD9U6KKKAP/2Q==',
+  'base64',
+);
+function imageForm(conversationId, messageId) {
+  const form = new FormData();
+  form.set('messageId', messageId);
+  form.set('conversationId', conversationId);
+  form.set('file', new Blob([jpeg], { type: 'image/jpeg' }), 'private-uploader-name.jpg');
+  return form;
+}
+async function uploadAnonymous(client, conversationId, messageId) {
+  const metadata = ok(
+    await client.functions.invoke('upload-anonymous-image', {
+      body: imageForm(conversationId, messageId),
+    }),
+  );
+  objects.push(metadata.path);
+  assert.equal(metadata.path, `${conversationId}/anonymous/${messageId}.jpg`);
+  assert.equal(metadata.name, 'image.jpg');
+  return { id: randomUUID(), ...metadata };
+}
+async function noRealtime(events, label) {
+  // Observe after an allowed receiver confirms delivery of the same committed event.
+  // PostgreSQL/RLS tests independently prove denial; this catches transport leaks.
+  await Promise.race([
+    events.received.then(() => {
+      throw new Error(label);
+    }),
+    delay(1200),
+  ]);
 }
 function listen(client, conversationId, expectedId) {
   let resolveReceived, rejectReceived;
@@ -167,7 +201,7 @@ try {
   const group = all.find((c) => c.kind === 'group');
   const privateA = all.find((c) => c.participant_id === pa.participant.id),
     privateB = all.find((c) => c.participant_id === pb.participant.id);
-  assert.equal(ok(await alice.rpc('conversation_summaries', { p_game_id: game.id })).length, 2);
+  assert.equal(ok(await alice.rpc('conversation_summaries', { p_game_id: game.id })).length, 3);
   const messageId = randomUUID();
   const events = listen(bob, group.id, messageId);
   await events.subscribed;
@@ -201,6 +235,269 @@ try {
     ).unread,
     0,
   );
+  const anonymousMessageId = randomUUID();
+  const anonymousEvents = listen(bob, group.id, anonymousMessageId);
+  await anonymousEvents.subscribed;
+  const anonymousBody = {
+    p_id: anonymousMessageId,
+    p_conversation_id: group.id,
+    p_body: 'Message sans signature',
+    p_anonymous: true,
+  };
+  ok(await alice.rpc('send_message', anonymousBody));
+  const anonymousPayload = await anonymousEvents.received;
+  assert.equal(anonymousPayload.sender_id, null);
+  assert.equal(anonymousPayload.sender_name, 'Anonyme');
+  assert.equal(anonymousPayload.is_anonymous, true);
+  assert.ok(!JSON.stringify(anonymousPayload).includes(pa.participant.user_id));
+  assert.ok(!JSON.stringify(anonymousPayload).includes('Alice'));
+  ok(await alice.rpc('send_message', anonymousBody));
+  const anonymousRows = ok(await bob.from('messages').select('*').eq('id', anonymousMessageId));
+  assert.equal(anonymousRows.length, 1);
+  assert.equal(anonymousRows[0].sender_id, null);
+  assert.equal(anonymousRows[0].sender_name, 'Anonyme');
+  assert.equal(anonymousRows[0].is_anonymous, true);
+  assert.ok(!JSON.stringify(anonymousRows).includes(pa.participant.user_id));
+  assert.ok(!JSON.stringify(anonymousRows).includes('Alice'));
+  assert.ok((await bob.schema('app_private').from('message_authors').select('*')).error);
+  assert.ok((await bob.rpc('send_message', anonymousBody)).error);
+  assert.deepEqual(
+    ok(await alice.rpc('own_message_ids', { p_ids: [anonymousMessageId, randomUUID()] })),
+    [{ id: anonymousMessageId }],
+  );
+  assert.deepEqual(ok(await bob.rpc('own_message_ids', { p_ids: [anonymousMessageId] })), []);
+  assert.equal(
+    ok(await alice.rpc('conversation_summaries', { p_game_id: game.id })).find(
+      (c) => c.id === group.id,
+    ).unread,
+    0,
+  );
+  assert.equal(
+    ok(await bob.rpc('conversation_summaries', { p_game_id: game.id })).find(
+      (c) => c.id === group.id,
+    ).unread,
+    1,
+  );
+  ok(
+    await bob.rpc('mark_read', {
+      p_conversation_id: group.id,
+      p_through: anonymousRows[0].created_at,
+    }),
+  );
+  assert.equal(
+    ok(await bob.rpc('conversation_summaries', { p_game_id: game.id })).find(
+      (c) => c.id === group.id,
+    ).unread,
+    0,
+  );
+  const anonymousImageId = randomUUID();
+  const anonymousAttachment = await uploadAnonymous(alice, group.id, anonymousImageId);
+  const retryForm = imageForm(group.id, anonymousImageId);
+  retryForm.set('file', new Blob([jpeg, new Uint8Array(16)], { type: 'image/jpeg' }), 'retry.jpg');
+  const retryUpload = ok(
+    await alice.functions.invoke('upload-anonymous-image', { body: retryForm }),
+  );
+  assert.equal(retryUpload.path, anonymousAttachment.path);
+  assert.equal(retryUpload.size, jpeg.length);
+  assert.ok((await bob.storage.from('attachments').info(anonymousAttachment.path)).error);
+  const imageEvents = listen(bob, group.id, anonymousImageId);
+  await imageEvents.subscribed;
+  ok(
+    await alice.rpc('send_message', {
+      p_id: anonymousImageId,
+      p_conversation_id: group.id,
+      p_body: '',
+      p_attachment: anonymousAttachment,
+      p_anonymous: true,
+    }),
+  );
+  assert.equal((await imageEvents.received).sender_id, null);
+  const anonymousImageRow = ok(
+    await bob.from('message_attachments').select('*').eq('message_id', anonymousImageId).single(),
+  );
+  assert.equal(anonymousImageRow.name, 'image.jpg');
+  assert.ok(!JSON.stringify(anonymousImageRow).includes(pa.participant.user_id));
+  const imageInfo = ok(await bob.storage.from('attachments').info(anonymousAttachment.path));
+  assert.equal(imageInfo.owner ?? null, null);
+  assert.equal(imageInfo.ownerId ?? imageInfo.owner_id ?? null, null);
+  assert.ok(!JSON.stringify(imageInfo).includes(pa.participant.user_id));
+  assert.ok(
+    ok(await bob.storage.from('attachments').createSignedUrl(anonymousAttachment.path, 60))
+      .signedUrl,
+  );
+
+  const charlie = make();
+  const cp = character(game.id, 'TEST PRESS PEER');
+  ok(await gm.rpc('save_character', { p_character: cp }));
+  const pc = await fn(gm, {
+    action: 'create',
+    gameId: game.id,
+    firstName: 'Charlie',
+    characterId: cp.id,
+  });
+  users.push(pc.participant.user_id);
+  await login(charlie, pc.code);
+  b.isPress = true;
+  ok(await gm.rpc('save_character', { p_character: b }));
+  const press = ok(await alice.rpc('conversation_summaries', { p_game_id: game.id })).find(
+    (row) => row.kind === 'press',
+  );
+  assert.ok(press);
+  assert.equal(
+    ok(await gm.rpc('conversation_summaries', { p_game_id: game.id })).some(
+      (row) => row.kind === 'press',
+    ),
+    false,
+  );
+  const pressMessageId = randomUUID();
+  const pressEvents = listen(bob, press.id, pressMessageId);
+  const authorEvents = listen(alice, press.id, pressMessageId);
+  const peerEvents = listen(charlie, press.id, pressMessageId);
+  const gmEvents = listen(gm, press.id, pressMessageId);
+  await Promise.all(
+    [pressEvents, authorEvents, peerEvents, gmEvents].map((event) => event.subscribed),
+  );
+  ok(
+    await alice.rpc('send_message', {
+      p_id: pressMessageId,
+      p_conversation_id: press.id,
+      p_body: 'Soumission A',
+      p_anonymous: false,
+    }),
+  );
+  for (const payload of await Promise.all([pressEvents.received, authorEvents.received])) {
+    assert.equal(payload.is_anonymous, true);
+    assert.equal(payload.sender_id, null);
+    assert.equal(payload.sender_name, 'Anonyme');
+    assert.ok(!JSON.stringify(payload).includes(pa.participant.user_id));
+  }
+  await Promise.all([
+    noRealtime(peerEvents, 'Press submission leaked to ordinary participant via Realtime'),
+    noRealtime(gmEvents, 'Press submission leaked to GM via Realtime'),
+  ]);
+  empty(await charlie.from('messages').select('*').eq('id', pressMessageId));
+  empty(await gm.from('messages').select('*').eq('id', pressMessageId));
+  empty(await gm.from('conversations').select('*').eq('id', press.id));
+  assert.ok(
+    (
+      await gm.rpc('send_message', {
+        p_id: randomUUID(),
+        p_conversation_id: press.id,
+        p_body: 'Forbidden',
+      })
+    ).error,
+  );
+  assert.ok(
+    (
+      await bob.rpc('send_message', {
+        p_id: randomUUID(),
+        p_conversation_id: press.id,
+        p_body: 'Forbidden reply',
+      })
+    ).error,
+  );
+  for (const client of [bob, gm])
+    assert.ok(
+      (
+        await client.functions.invoke('upload-anonymous-image', {
+          body: imageForm(press.id, randomUUID()),
+        })
+      ).error,
+    );
+  const peerMessageId = randomUUID();
+  ok(
+    await charlie.rpc('send_message', {
+      p_id: peerMessageId,
+      p_conversation_id: press.id,
+      p_body: 'Soumission C',
+    }),
+  );
+  const alicePress = ok(await alice.from('messages').select('*').eq('conversation_id', press.id));
+  assert.deepEqual(
+    alicePress.map((row) => row.id),
+    [pressMessageId],
+  );
+  assert.deepEqual(
+    ok(await charlie.from('messages').select('id').eq('conversation_id', press.id)),
+    [{ id: peerMessageId }],
+  );
+  assert.equal(
+    ok(await bob.from('messages').select('id').eq('conversation_id', press.id)).length,
+    2,
+  );
+  const aliceSummary = ok(await alice.rpc('conversation_summaries', { p_game_id: game.id })).find(
+    (row) => row.id === press.id,
+  );
+  assert.equal(aliceSummary.last_message, 'Soumission A');
+  assert.equal(aliceSummary.unread, 0);
+  const pressSummary = ok(await bob.rpc('conversation_summaries', { p_game_id: game.id })).find(
+    (row) => row.id === press.id,
+  );
+  assert.equal(pressSummary.last_message, 'Soumission C');
+  assert.equal(pressSummary.unread, 2);
+  ok(
+    await bob.rpc('mark_read', {
+      p_conversation_id: press.id,
+      p_through: pressSummary.last_message_at,
+    }),
+  );
+  assert.equal(
+    ok(await bob.rpc('conversation_summaries', { p_game_id: game.id })).find(
+      (row) => row.id === press.id,
+    ).unread,
+    0,
+  );
+  const pressImageId = randomUUID();
+  const pressAttachment = await uploadAnonymous(alice, press.id, pressImageId);
+  ok(
+    await alice.rpc('send_message', {
+      p_id: pressImageId,
+      p_conversation_id: press.id,
+      p_body: '',
+      p_attachment: pressAttachment,
+      p_anonymous: false,
+    }),
+  );
+  assert.ok(
+    ok(await bob.storage.from('attachments').createSignedUrl(pressAttachment.path, 60)).signedUrl,
+  );
+  for (const client of [charlie, gm]) {
+    empty(await client.from('message_attachments').select('*').eq('message_id', pressImageId));
+    assert.ok((await client.storage.from('attachments').info(pressAttachment.path)).error);
+    assert.ok(
+      (await client.storage.from('attachments').createSignedUrl(pressAttachment.path, 60)).error,
+    );
+  }
+  b.isPress = false;
+  ok(await gm.rpc('save_character', { p_character: b }));
+  empty(await bob.from('messages').select('*').eq('conversation_id', press.id));
+  assert.ok((await bob.storage.from('attachments').info(pressAttachment.path)).error);
+  const formerPress = ok(await bob.rpc('conversation_summaries', { p_game_id: game.id })).find(
+    (row) => row.id === press.id,
+  );
+  assert.equal(formerPress.last_message, '');
+  assert.equal(formerPress.unread, 0);
+  b.isPress = true;
+  ok(await gm.rpc('save_character', { p_character: b }));
+  await fn(gm, { action: 'update', id: pb.participant.id, firstName: 'Bob', characterId: null });
+  await fn(gm, {
+    action: 'update',
+    id: pc.participant.id,
+    firstName: 'Charlie',
+    characterId: b.id,
+  });
+  empty(await bob.from('messages').select('*').eq('conversation_id', press.id));
+  assert.equal(
+    ok(await charlie.from('messages').select('id').eq('conversation_id', press.id)).length,
+    3,
+  );
+  await fn(gm, {
+    action: 'update',
+    id: pc.participant.id,
+    firstName: 'Charlie',
+    characterId: cp.id,
+  });
+  await fn(gm, { action: 'update', id: pb.participant.id, firstName: 'Bob', characterId: b.id });
   ok(
     await gm.rpc('send_message', {
       p_id: randomUUID(),
@@ -258,6 +555,8 @@ try {
   assert.equal(ok(await persisted.from('characters').select('id')).length, 1);
   await fn(gm, { action: 'revoke', id: pa.participant.id });
   empty(await persisted.from('characters').select('*'));
+  empty(await persisted.from('messages').select('*').eq('conversation_id', press.id));
+  assert.deepEqual(ok(await persisted.rpc('own_message_ids', { p_ids: [anonymousMessageId] })), []);
   assert.ok(
     (
       await persisted.rpc('send_message', {
@@ -280,8 +579,11 @@ try {
   await fn(gm, { action: 'delete', id: pa.participant.id });
   empty(await gm.from('participants').select('*').eq('id', pa.participant.id));
   empty(await alice.from('characters').select('*'));
+  await fn(gm, { action: 'revoke', id: pb.participant.id });
+  empty(await bob.from('messages').select('*').eq('conversation_id', press.id));
+  assert.ok((await bob.storage.from('attachments').info(pressAttachment.path)).error);
   console.log(
-    'PASS : sessions Auth, code révoqué/régénéré, isolation des parties/personnages/conversations, usurpation refusée, Realtime entre deux sessions, idempotence, non-lus et image privée.',
+    'PASS : sessions Auth, code révoqué/régénéré, isolation, anonymat API/Realtime/images, presse en lecture seule sans accès MJ, réaffectation, messages propres, idempotence et non-lus.',
   );
 } finally {
   try {

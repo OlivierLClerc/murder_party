@@ -35,3 +35,6 @@ verify_jwt = false
 
 [functions.manage-participant]
 verify_jwt = false
+
+[functions.upload-anonymous-image]
+verify_jwt = false

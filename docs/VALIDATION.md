@@ -1,22 +1,24 @@
 # Validation de livraison — 6 décembre 2026
 
-Le projet a été vérifié localement sous Windows, Node.js 24 et Chromium, puis connecté au projet Supabase de développement. Les deux fonctions ont été déployées et les contrôles d'intégration réels ont réussi. La publication GitHub Pages reste à vérifier.
+Le projet a été vérifié localement sous Windows, Node.js 24 et Chromium, puis sur le backend Supabase de développement. La migration `202612060002_press_anonymous.sql` et la fonction `upload-anonymous-image` sont déployées, en complément du schéma et des fonctions initiales. Les contrôles réels Auth, Realtime, Storage, anonymat et Presse ont réussi. Le frontend n'a pas été poussé ni publié sur GitHub Pages lors de cette livraison.
 
-| Vérification | Résultat |
-|---|---|
-| TypeScript et Svelte | Aucun défaut ni avertissement |
-| Tests unitaires, configuration, codes et reprise du seed | 35 tests réussis |
-| Auth, Realtime et Storage réels | Assertions d'intégration réussies avec deux joueurs et un MJ |
-| Initialisation Supabase reprise après interruption | 9 personnages, 9 participants, 10 conversations et 10 messages ; 9 codes de 10 caractères sauvegardés |
-| Deuxième initialisation | Aucun nouveau personnage ni participant ; fichier de codes inchangé |
-| PostgreSQL embarqué / politiques RLS | 76 assertions réussies |
-| Parcours navigateur Chromium | 9 scénarios réussis |
-| Compilation Vite de production | Réussie |
-| Chargement sous `/MP/` | Ressources locales HTTP 200, aucune erreur JavaScript |
-| Écrans de connexion de production | Code joueur et connexion email/mot de passe MJ vérifiés visuellement |
-| Largeurs mobiles et bureau | 320, 390, 768 et 1280 pixels pour l'administration ; fiche et chat vérifiés sur téléphone et bureau |
-| Audit npm | Aucune vulnérabilité signalée au moment de la livraison |
-| Exclusion des fixtures en production | Aucun module de démonstration ni contenu fictif de partie dans le bundle de production configuré |
+| Vérification                                                     | Résultat                                                                                                                        |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| TypeScript et Svelte                                             | Aucun défaut ni avertissement                                                                                                   |
+| Tests unitaires, configuration, codes, reprise du seed et Presse | 38 tests réussis dans 6 fichiers                                                                                                |
+| Auth, Realtime et Storage réels                                  | Assertions réussies, dont images anonymes, réessais, Presse, changements de rôle et révocation                                  |
+| Initialisation Supabase                                          | 11 personnages, 11 participants actifs avec fiche attribuée, dont PRESS 01 / PRESS 02, 13 conversations et 11 codes sauvegardés |
+| Extension du seed de neuf à onze participants                    | Deux personnages Presse ajoutés ; les neuf codes originaux sont vérifiés inchangés                                              |
+| Nettoyage des tests distants                                     | Aucune partie TEST restante après le scénario                                                                                   |
+| PostgreSQL embarqué / politiques RLS                             | 137 assertions réussies                                                                                                         |
+| Parcours navigateur Chromium                                     | 11 scénarios réussis                                                                                                            |
+| Fonctions Edge en TypeScript strict                              | Vérification réussie                                                                                                            |
+| Compilation Vite de production                                   | Réussie                                                                                                                         |
+| Chargement sous `/MP/`                                           | Ressources locales HTTP 200, aucune erreur JavaScript                                                                           |
+| Écrans de connexion de production                                | Code joueur et connexion email/mot de passe MJ vérifiés visuellement                                                            |
+| Largeurs mobiles et bureau                                       | 320, 390, 768 et 1280 pixels pour l'administration ; fiche et chat vérifiés aux dimensions téléphone et bureau                  |
+| Audit npm                                                        | Aucune vulnérabilité signalée lors de la vérification initiale                                                                  |
+| Exclusion des fixtures en production                             | Aucun module de démonstration ni contenu fictif de partie dans le bundle de production configuré                                |
 
 ## Scénarios navigateur
 
@@ -29,23 +31,35 @@ Le projet a été vérifié localement sous Windows, Node.js 24 et Chromium, pui
 7. Échec de persistance simulé : état d'erreur, réessai, une seule copie du message après rechargement.
 8. Markdown malveillant : scripts, gestionnaires d'événements et images HTML retirés ; aucune requête indésirable.
 9. Révocation depuis l'onglet MJ : retrait de la fiche en mémoire côté joueur et refus après rechargement.
+10. Groupe : envoi anonyme, bulles sortantes conservées pour l'auteur, libellé anonyme pour l'autre session et réessai sans révélation ni doublon.
+11. Presse : envoi d'information anonyme par un joueur, lecture de ses propres envois uniquement, réception commune par PRESS 01 et PRESS 02, boîte en lecture seule, absence de boîte côté MJ et modification du rôle dans l'éditeur.
 
-Ces échanges entre onglets utilisent la démonstration locale. Ils vérifient les interfaces et ne sont pas présentés comme une validation de Supabase Realtime.
+Ces échanges entre onglets utilisent la démonstration locale. Playwright démarre un serveur de démonstration dédié sur le port 5175 et utilise un seul worker ; les parcours ne dépendent pas du serveur de développement connecté à Supabase. Ils vérifient les interfaces et ne sont pas présentés comme une validation de Supabase Realtime.
 
 ## Confidentialité PostgreSQL
 
-La migration est exécutée dans PGlite, avec les rôles PostgreSQL et des tables Auth/Storage de test. Les assertions portent notamment sur deux MJ propriétaires distincts, l'isolation des parties, l'accès à la seule fiche attribuée, les sections confidentielles, les conversations privées, les tentatives d'usurpation d'expéditeur ou de rôle, les images, les appartenances, les non-lus et les transactions.
+Les migrations sont exécutées dans l'ordre dans PGlite, avec les rôles PostgreSQL et des tables Auth/Storage de test. Les assertions portent notamment sur deux MJ propriétaires distincts, l'isolation des parties, l'accès à la seule fiche attribuée, les sections confidentielles, les conversations privées, les tentatives d'usurpation d'expéditeur ou de rôle, les images, les appartenances, les non-lus et les transactions.
+
+Les nouveaux contrôles portent sur les champs publics anonymes (`sender_id=NULL`, `sender_name='Anonyme'`), le refus d'accès aux correspondances privées d'auteurs, les réessais réservés au véritable auteur, le filtrage de `own_message_ids` et l'exclusion de ses propres messages des non-lus. Pour les images, ils vérifient le chemin sans identifiant de participant, le nom générique, la réservation privée et l'absence de propriétaire utilisateur.
+
+Pour la Presse, les tests distinguent la visibilité de la destination, le droit de lire un message et le droit d'envoyer. Ils couvrent les envois propres du joueur, les messages d'autrui réservés aux personnages Presse, le refus de réponse et d'upload pour ces destinataires, l'absence d'accès du MJ, le filtrage des résumés/horodatages/non-lus, les images et les changements de rôle ou d'affectation. Ces tests vérifient les politiques directement, indépendamment des contrôles visibles dans l'interface.
 
 Les tests vérifient également qu'une régénération de code n'autorise pas de nouveau un ancien JWT, ni un ancien `session_id` après renouvellement du jeton Auth. Le test d'intégration a aussi validé ce comportement avec les vrais jetons du service Supabase.
 
-Les fonctions Edge ont été vérifiées en TypeScript strict contre le SDK Supabase installé, puis exécutées sur Supabase : création de participants, connexion par code court, révocation, régénération et suppression. Une erreur de longueur du mot de passe interne Auth a été corrigée en séparant ce mot de passe du code joueur. Le test Realtime et le frontend attendent désormais la disponibilité de l'abonnement PostgreSQL, et pas seulement l'ouverture du canal WebSocket.
+Les fonctions d'authentification et d'administration initiales ont été vérifiées en TypeScript strict puis exécutées sur Supabase : création de participants, connexion par code court, révocation, régénération et suppression. La nouvelle fonction `upload-anonymous-image` ajoute une vérification du JWT, une autorisation RPC sous la session du joueur, une limite de taille sur le flux reçu et un upload serveur sans propriétaire joueur. Son scénario d'intégration a réussi avec la migration courante, y compris un réessai conservant le contenu et la taille de l'image d'origine. Les événements Realtime ont également été vérifiés : aucun auteur n'est exposé pour les messages anonymes, les informations Presse ne sont visibles que des sessions autorisées et le MJ n'y a pas accès. Le test Realtime et le frontend attendent la disponibilité de l'abonnement PostgreSQL, et pas seulement l'ouverture du canal WebSocket.
+
+La garantie d'anonymat porte sur l'application, les API utilisateur et Realtime, y compris le compte MJ. Les tests ne prétendent pas empêcher un opérateur doté d'un accès administrateur direct à Supabase de lire la correspondance privée des auteurs. Les données de démonstration dans le navigateur ne constituent pas une frontière de confidentialité.
 
 ## À vérifier avant une soirée
 
 - Réexécuter `npm run test:backend` après toute modification des politiques ou des fonctions sur un projet de développement isolé.
+- Vérifier que les deux migrations et les trois fonctions sont déployées avec les mêmes origines CORS autorisées.
 - Vérifier la restauration après fermeture complète du navigateur.
 - Valider Realtime entre deux appareils ; les sessions distinctes et les règles de Storage ont été testées via leurs API réelles.
 - Tester une coupure Internet sur téléphone, le retour au premier plan et les réessais d'upload.
+- Envoyer une image anonyme dans le groupe et une information à la Presse ; vérifier les données API et les événements Realtime avec des sessions distinctes, pas seulement les libellés de l'écran.
+- Vérifier que PRESS 01 et PRESS 02 peuvent lire les envois mais ne disposent d'aucune réponse, que les autres joueurs ne voient que leurs propres envois et que le compte MJ ne reçoit aucun contenu Presse.
+- Décocher **Membre de la presse**, réaffecter une fiche puis révoquer un accès pour vérifier l'application des nouvelles permissions. Les contenus déjà lus et les URL signées encore valides ne peuvent pas être retirés des appareils.
 - Effectuer un premier déploiement GitHub Pages et vérifier ses origines CORS et la configuration du chemin de base.
 
 Les vérifications sur téléphones et sur le site GitHub Pages ne sont pas couvertes par les tests API réalisés depuis le poste local.

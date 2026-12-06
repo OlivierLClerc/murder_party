@@ -20,9 +20,6 @@
         <span>Pumpkin'Pop / PROFIL</span><span>PERSONNEL & CONFIDENTIEL</span>
       </figcaption>
     </figure>
-    <div class="portrait-caption">
-      <span>Dans la peau de</span><strong>{character.firstName || character.name}</strong>
-    </div>
   </div>
   <div class="dossier">
     <header class="character-heading">
@@ -85,7 +82,6 @@
           </li>{:else}<li class="muted">Aucun objectif renseigné.</li>{/each}
       </ul>
     </section>
-    <footer class="sheet-footer">Pumpkin'Pop</footer>
   </div>
 </article>
 
@@ -137,21 +133,6 @@
     font-weight: 600;
     letter-spacing: 0.13em;
     margin-top: 15px;
-  }
-  .portrait-caption {
-    padding-top: 38px;
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    font-size: 0.82rem;
-  }
-  .portrait-caption span {
-    color: #777;
-  }
-  .portrait-caption strong {
-    text-transform: uppercase;
-    letter-spacing: 0.09em;
-    font-weight: 500;
   }
   .character-heading {
     padding-top: 0;
@@ -263,14 +244,6 @@
     font-size: 0.78rem;
     font-weight: 600;
   }
-  .sheet-footer {
-    padding: 56px 0 40px;
-    margin-top: 30px;
-    border-top: 1px solid #deded9;
-    font-size: 0.65rem;
-    letter-spacing: 0.12em;
-    font-weight: 650;
-  }
   @media (min-width: 1500px) {
     .portrait-column {
       top: 170px;
@@ -318,9 +291,6 @@
       display: block;
       font-size: 0.52rem;
     }
-    .portrait-caption {
-      display: none;
-    }
     .eyebrow {
       font-size: 0.65rem;
       margin-bottom: 14px;
@@ -349,9 +319,6 @@
     }
     h2 {
       font-size: 1.5rem;
-    }
-    .sheet-footer {
-      padding-bottom: 30px;
     }
   }
   @media (prefers-reduced-motion: no-preference) {

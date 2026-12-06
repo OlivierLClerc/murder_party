@@ -8,6 +8,8 @@ La démonstration est activée par `VITE_DEMO_MODE=true`, ou pendant `vite dev` 
 
 En démonstration, les données sont conservées dans `localStorage` sous `entracte.demo.v1` et l'identité dans `sessionStorage` sous `entracte.demo.session`. Plusieurs onglets peuvent donc utiliser des rôles différents et partager leurs modifications via `BroadcastChannel` et l'événement `storage`. Il s'agit d'une simulation locale, sans authentification sécurisée ni échanges entre appareils. Le stockage navigateur peut saturer si de nombreuses images sont ajoutées.
 
+La démonstration comprend onze participants et onze fiches, dont **PRESS 01** et **PRESS 02** pour les deux membres de la presse. Son état est mis à niveau pour ajouter ces fixtures et une boîte Presse par partie aux anciennes données locales. La correspondance locale des auteurs anonymes n'est pas secrète : elle est accessible dans le stockage du navigateur, comme toutes les données de démonstration. La confidentialité décrite ci-dessous est appliquée par le backend Supabase.
+
 ## Sessions et confidentialité
 
 La connexion de production échange le code avec une Edge Function, puis installe une véritable session Supabase Auth. Le SDK conserve cette session et renouvelle ses jetons, y compris après fermeture et réouverture du navigateur. Les rôles proviennent des lignes protégées de la base ; aucune permission n'est lue depuis des métadonnées modifiables par le joueur.
@@ -18,7 +20,7 @@ Une information déjà lue, copiée, photographiée ou téléchargée ne peut pa
 
 ## Historique et reprise de connexion
 
-Les messages sont persistés par la fonction SQL transactionnelle `send_message`. Leur identifiant est créé avant l'envoi et réutilisé lors d'une nouvelle tentative, ce qui évite les doublons en cas de réponse réseau perdue. Le prénom de l'expéditeur est fixé côté serveur.
+Les messages sont persistés par la fonction SQL transactionnelle `send_message`. Leur identifiant est créé avant l'envoi et réutilisé lors d'une nouvelle tentative, ce qui évite les doublons en cas de réponse réseau perdue. Le prénom des messages ordinaires est fixé côté serveur. Les messages anonymes ont réellement un auteur public nul et le libellé **Anonyme** ; la correspondance privée garantit les mêmes règles de réessai et de non-lus.
 
 L'historique est paginé par groupes de 50, avec un curseur composé de l'horodatage exact et de l'UUID du message. Les messages partageant un horodatage ne sont ainsi pas perdus entre deux pages. Lors d'une reconnexion, l'interface parcourt autant de pages que nécessaire pour rejoindre les messages déjà chargés, y compris si plus de 50 messages ont été manqués. Les positions de lecture ne sont avancées qu'après cette réconciliation et lorsque la fin de la conversation est visible.
 
@@ -26,12 +28,42 @@ Supabase Realtime déclenche les mises à jour immédiates. Une réconciliation 
 
 Les brouillons et les envois échoués restent en mémoire dans la conversation ouverte. Ils ne constituent pas une file d'envoi hors ligne durable et disparaissent si la page est rechargée ou la conversation fermée. L'historique confirmé par le serveur reste conservé.
 
+## Messages anonymes et boîte Presse
+
+La migration `202612060002_press_anonymous.sql` ajoute `messages.is_anonymous`, `characters.is_press`, une conversation `kind='press'` par partie et deux tables privées :
+
+| Élément                                             | Rôle                                                                                                       |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `app_private.message_authors`                       | Correspondance message/auteur, inaccessible aux clients et absente de Realtime                             |
+| `app_private.anonymous_uploads`                     | Réservations d'images anonymes liées à l'auteur autorisé, retirées lorsque le message est validé           |
+| `own_message_ids(p_ids)`                            | Renvoie uniquement les identifiants visibles appartenant à la session courante                             |
+| `prepare_anonymous_upload(p_id, p_conversation_id)` | Vérifie le droit d'envoi et réserve un chemin sans identifiant de participant                              |
+| `send_message(..., p_anonymous)`                    | Enregistre atomiquement le message, son auteur privé et sa pièce jointe ; impose l'anonymat dans la Presse |
+
+Dans le groupe, l'expéditeur choisit l'envoi ordinaire ou anonyme. Un message anonyme porte `sender_id=NULL`, `sender_name='Anonyme'` et `is_anonymous=true` dans les données accessibles aux membres et dans les événements Realtime. `Message.isOwn` est calculé par l'adaptateur à partir de `own_message_ids` ; il permet de présenter les messages sortants sans publier leur auteur. Les compteurs de non-lus utilisent la correspondance privée pour exclure les propres messages de l'utilisateur.
+
+La boîte Presse est commune aux personnages marqués **Membre de la presse** par le MJ. Elle n'est pas un échange entre joueurs : les destinataires consultent les informations reçues sans répondre.
+
+| Accès à la boîte Presse            | Joueur sans rôle Presse | Participant affecté à un personnage Presse      | Compte MJ |
+| ---------------------------------- | ----------------------- | ----------------------------------------------- | --------- |
+| Voir la destination                | Oui                     | Oui                                             | Non       |
+| Envoyer un texte ou une image      | Oui, toujours anonyme   | Non                                             | Non       |
+| Lire ses propres envois            | Oui                     | Oui, s'il en avait avant son changement de rôle | Non       |
+| Lire les envois des autres joueurs | Non                     | Oui                                             | Non       |
+| Identifier un auteur anonyme       | Non                     | Non                                             | Non       |
+
+Les fonctions `can_conversation`, `can_message` et `can_send_conversation` séparent la visibilité d'une destination, la lecture d'un message et le droit d'envoi. Le rôle Presse est calculé à partir de la fiche actuellement attribuée et d'une session active ; aucune appartenance Presse persistante ne peut conserver un ancien droit après réaffectation. Le contrôle porte aussi sur les aperçus, les horodatages récents, les non-lus, les marqueurs de lecture et les objets Storage. Un joueur ne peut donc pas obtenir le contenu ou le décompte des envois d'autrui en interrogeant les résumés.
+
+L'anonymat concerne l'application, les API utilisateur et Realtime, y compris le compte MJ. L'opérateur ayant un accès administrateur direct au projet Supabase peut lire la correspondance dans le schéma privé. Il ne s'agit pas d'une protection contre cet opérateur. Les informations que l'auteur inclut dans le texte ou l'image peuvent aussi l'identifier.
+
 ## Images et stockage
 
 Les originaux JPEG, PNG et WebP sont limités à 15 Mio, décodés dans le navigateur, redimensionnés à 1 600 pixels maximum sur le plus grand côté, puis réencodés en JPEG à qualité 0,8. Cette opération retire les métadonnées des originaux. Les buckets privés acceptent au maximum 5 Mio par fichier final.
 
-Les portraits utilisent `gameId/characterId/random.jpg`. Les pièces jointes utilisent `conversationId/userId/messageId.jpg`, ce qui rend leur chemin stable lors des nouvelles tentatives. Une image envoyée est immuable. Si le transfert réussit mais que la création du message échoue définitivement, le fichier peut rester orphelin. Les anciens portraits remplacés peuvent également rester stockés. Surveillez les quotas Supabase et supprimez ces fichiers inutilisés via les outils d'administration ; aucune suppression périodique automatique n'est exécutée.
+Les portraits utilisent `gameId/characterId/random.jpg`. Les pièces jointes ordinaires utilisent `conversationId/userId/messageId.jpg`. Une pièce jointe anonyme utilise `conversationId/anonymous/messageId.jpg` et le nom générique `image.jpg`. La fonction Edge `upload-anonymous-image` reçoit l'image préparée, vérifie le JWT et sa réservation avec les droits du participant, puis transfère les octets avec la clé serveur. Aucun identifiant d'auteur n'est ajouté au chemin, au nom, aux métadonnées utilisateur ou aux colonnes de propriétaire Storage. Le SQL refuse de publier une image anonyme détenue par un utilisateur. Les uploads directs vers la boîte Presse sont refusés.
+
+Ces chemins restent stables lors des nouvelles tentatives. Une image envoyée est immuable ; les uploads utilisent `upsert=false`. La lecture d'un fichier exige le droit de lire le message associé, y compris pour la Presse. Si le transfert réussit mais que la création du message échoue définitivement, le fichier et sa réservation peuvent rester orphelins. Les anciens portraits remplacés peuvent également rester stockés. Surveillez les quotas Supabase et supprimez ces éléments inutilisés via les outils d'administration ; aucune suppression périodique automatique n'est exécutée.
 
 ## Vérification
 
-`tests/messages.test.ts` couvre les égalités d'horodatage, la validation des curseurs et une coupure de 125 messages. `tests/images.test.ts` vérifie les limites d'import, et `tests/demo.test.ts` couvre la cohérence du parcours local. Ces tests ne remplacent pas les tests d'intégration PostgreSQL/RLS, Storage, Auth et Realtime avec un projet Supabase réel. Le scénario `scripts/test-backend.mjs` permet cette vérification une fois les variables de test renseignées.
+`tests/messages.test.ts` couvre les égalités d'horodatage, la validation des curseurs et une coupure de 125 messages. `tests/images.test.ts` vérifie les limites d'import, et `tests/demo.test.ts` couvre la cohérence du parcours local, l'anonymat de présentation et les règles de la Presse. Les tests PostgreSQL ajoutent les contrôles sur les champs publics, les tables d'auteurs privées, les propriétaires Storage, les changements de rôle et les compteurs filtrés. Ces tests ne remplacent pas les tests d'intégration Storage, Auth et Realtime avec un projet Supabase réel. Le scénario `scripts/test-backend.mjs` permet cette vérification après application des deux migrations et déploiement des trois Edge Functions.

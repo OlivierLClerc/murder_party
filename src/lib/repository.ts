@@ -20,8 +20,8 @@ function lazyDemo(): Repository {
     logout: () => getDemo().then((repo) => repo.logout()),
     load: (id) => getDemo().then((repo) => repo.load(id)),
     messages: (id, before) => getDemo().then((repo) => repo.messages(id, before)),
-    sendMessage: (id, body, file, messageId) =>
-      getDemo().then((repo) => repo.sendMessage(id, body, file, messageId)),
+    sendMessage: (id, body, file, messageId, options) =>
+      getDemo().then((repo) => repo.sendMessage(id, body, file, messageId, options)),
     markRead: (id, through) => getDemo().then((repo) => repo.markRead(id, through)),
     subscribe: (id, onChange, onState) => {
       let canceled = false;

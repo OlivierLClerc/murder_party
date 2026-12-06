@@ -12,7 +12,7 @@ async function enterAdmin(page: Page) {
 
 test('create, rename and switch games keeps each participant list separate', async ({ page }) => {
   await enterAdmin(page);
-  await expect(page.locator('.participant-row')).toHaveCount(9);
+  await expect(page.locator('.participant-row')).toHaveCount(11);
   const firstGame = await gameSelect(page).inputValue();
   await page.getByRole('button', { name: '+ Nouvelle partie' }).click();
   await page.getByLabel('Nom de la nouvelle partie').fill('Soirée de vérification');
@@ -25,7 +25,7 @@ test('create, rename and switch games keeps each participant list separate', asy
   await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await expect(gameSelect(page).locator('option:checked')).toHaveText('Soirée renommée');
   await gameSelect(page).selectOption(firstGame);
-  await expect(page.locator('.participant-row')).toHaveCount(9);
+  await expect(page.locator('.participant-row')).toHaveCount(11);
   await gameSelect(page).selectOption(newGame);
   await expect(page.locator('.participant-row')).toHaveCount(0);
 });

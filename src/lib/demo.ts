@@ -22,15 +22,104 @@ const GM_ID = '20000000-0000-4000-8000-000000000000';
 const lorem =
   'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed vitae justo a neque tincidunt posuere. Integer ut sapien in lorem sollicitudin consectetur. Nulla facilisi. Aliquam erat volutpat.';
 type DemoState = {
+  version: number;
   games: Game[];
   participants: Participant[];
   characters: Character[];
   conversations: Conversation[];
   messages: Message[];
+  authors: Record<string, string>;
   reads: Record<string, string>;
 };
 const now = () => new Date().toISOString();
 const uuid = () => crypto.randomUUID();
+
+function addPressFixtures(state: DemoState) {
+  if (!state.games.some((game) => game.id === GAME_ID)) return;
+  for (let index = 0; index < 2; index++) {
+    const suffix = String(index + 10).padStart(12, '0');
+    const characterId = `30000000-0000-4000-8000-${suffix}`;
+    const participantId = `40000000-0000-4000-8000-${suffix}`;
+    if (!state.characters.some((character) => character.id === characterId)) {
+      state.characters.push({
+        id: characterId,
+        gameId: GAME_ID,
+        name: `PRESS 0${index + 1}`,
+        firstName: 'PRESS',
+        sex: 'X',
+        age: 32 + index,
+        portrait: `${import.meta.env.BASE_URL}portraits/0${index + 1}.jpg`,
+        accent: '#e8812e',
+        isPress: true,
+        context: `${lorem}\n\n${lorem}`,
+        dayOf: lorem,
+        relations: ['SEO YUN', 'MIN JAE'].map((name) => ({
+          id: uuid(),
+          name,
+          description: lorem,
+        })),
+        secrets: [{ id: uuid(), description: lorem }],
+        objectives: [{ id: uuid(), description: lorem, points: 1 }],
+      });
+    }
+    if (!state.participants.some((participant) => participant.id === participantId)) {
+      state.participants.push({
+        id: participantId,
+        gameId: GAME_ID,
+        userId: `20000000-0000-4000-8000-${suffix}`,
+        firstName: `Presse ${index + 1}`,
+        characterId,
+        active: true,
+      });
+    }
+    if (!state.conversations.some((conversation) => conversation.participantId === participantId)) {
+      state.conversations.push({
+        id: `50000000-0000-4000-8000-${suffix}`,
+        gameId: GAME_ID,
+        kind: 'private',
+        title: `Presse ${index + 1}`,
+        participantId,
+        lastMessage: '',
+        lastMessageAt: null,
+        unread: 0,
+      });
+    }
+  }
+}
+
+function pressConversation(gameId: string): Conversation {
+  return {
+    id: uuid(),
+    gameId,
+    kind: 'press',
+    title: 'La presse',
+    participantId: null,
+    lastMessage: '',
+    lastMessageAt: null,
+    unread: 0,
+  };
+}
+
+function upgradeState(state: DemoState): boolean {
+  if (state.version >= 2) return false;
+  state.authors ??= {};
+  for (const message of state.messages) {
+    if (message.senderId) state.authors[message.id] ??= message.senderId;
+    if (message.isAnonymous) {
+      message.senderId = '';
+      message.senderName = 'Anonyme';
+    }
+    delete message.isOwn;
+  }
+  addPressFixtures(state);
+  for (const game of state.games) {
+    if (!state.conversations.some((item) => item.gameId === game.id && item.kind === 'press')) {
+      state.conversations.push(pressConversation(game.id));
+    }
+  }
+  state.version = 2;
+  return true;
+}
 
 function initialState(): DemoState {
   const names = [
@@ -143,14 +232,18 @@ function initialState(): DemoState {
     createdAt: new Date(Date.now() - 3600000).toISOString(),
     attachments: [],
   });
-  return {
+  const state: DemoState = {
+    version: 1,
     games: [{ id: GAME_ID, name: 'Édition de démonstration', createdAt: now() }],
     participants,
     characters,
     conversations,
     messages,
+    authors: {},
     reads: {},
   };
+  upgradeState(state);
+  return state;
 }
 
 export function createDemoRepository(): Repository {
@@ -163,20 +256,23 @@ export function createDemoRepository(): Repository {
   });
   function read(): DemoState {
     const raw = localStorage.getItem(STATE_KEY);
+    let stored: DemoState | undefined;
     if (raw) {
       try {
-        return JSON.parse(raw);
+        stored = JSON.parse(raw);
       } catch {
         /* Rebuild only malformed demo storage. */
       }
     }
+    if (stored) {
+      if (upgradeState(stored)) persist(stored);
+      return stored;
+    }
     const state = initialState();
-    localStorage.setItem(STATE_KEY, JSON.stringify(state));
+    persist(state);
     return state;
   }
-  function update(fn: (state: DemoState) => void): void {
-    const state = read();
-    fn(state);
+  function persist(state: DemoState) {
     try {
       localStorage.setItem(STATE_KEY, JSON.stringify(state));
     } catch {
@@ -184,6 +280,11 @@ export function createDemoRepository(): Repository {
         'Le stockage de démonstration est plein. Supprimez quelques images ou réinitialisez les données locales.',
       );
     }
+  }
+  function update(fn: (state: DemoState) => void): void {
+    const state = read();
+    fn(state);
+    persist(state);
     channel?.postMessage('changed');
     emit();
   }
@@ -220,12 +321,45 @@ export function createDemoRepository(): Repository {
     );
     if (
       !conversation ||
+      (conversation.kind === 'press' && current.role === 'gm') ||
       (current.role !== 'gm' &&
         (!participant ||
           (conversation.kind === 'private' && conversation.participantId !== participant.id)))
     )
       throw new Error('Conversation inaccessible.');
     return conversation;
+  }
+  function authorId(state: DemoState, message: Message): string {
+    return state.authors[message.id] || message.senderId;
+  }
+  function receivesPress(state: DemoState, conversation: Conversation, current: Identity) {
+    const participant = state.participants.find(
+      (item) =>
+        item.userId === current.userId && item.active && item.gameId === conversation.gameId,
+    );
+    return state.characters.some(
+      (item) =>
+        item.id === participant?.characterId &&
+        item.gameId === conversation.gameId &&
+        item.isPress === true,
+    );
+  }
+  function visibleMessages(state: DemoState, conversation: Conversation, current: Identity) {
+    const isPress = receivesPress(state, conversation, current);
+    return state.messages.filter(
+      (message) =>
+        message.conversationId === conversation.id &&
+        (conversation.kind !== 'press' || isPress || authorId(state, message) === current.userId),
+    );
+  }
+  function publicMessage(state: DemoState, message: Message, current: Identity): Message {
+    return {
+      ...message,
+      senderId: message.isAnonymous ? '' : message.senderId,
+      senderName: message.isAnonymous ? 'Anonyme' : message.senderName,
+      isAnonymous: message.isAnonymous === true,
+      isOwn: authorId(state, message) === current.userId,
+    };
   }
   return {
     mode: 'demo',
@@ -272,26 +406,29 @@ export function createDemoRepository(): Repository {
         .filter(
           (c) =>
             c.gameId === game?.id &&
-            (current.role === 'gm' || c.kind === 'group' || c.participantId === own?.id),
+            (current.role === 'gm'
+              ? c.kind !== 'press'
+              : c.kind === 'group' || c.kind === 'press' || c.participantId === own?.id),
         )
         .map((c) => {
-          const msgs = state.messages
-            .filter((m) => m.conversationId === c.id)
-            .sort(compareMessages);
+          const msgs = visibleMessages(state, c, current).sort(compareMessages);
           const last = msgs.at(-1);
           const through = state.reads[`${current.userId}/${c.id}`] || '';
           return {
             ...c,
             title:
-              c.kind === 'group'
-                ? 'Le groupe'
-                : current.role === 'gm'
-                  ? state.participants.find((p) => p.id === c.participantId)?.firstName || c.title
-                  : 'Le maître du jeu',
+              c.kind === 'press'
+                ? 'La presse'
+                : c.kind === 'group'
+                  ? 'Le groupe'
+                  : current.role === 'gm'
+                    ? state.participants.find((p) => p.id === c.participantId)?.firstName || c.title
+                    : 'Le maître du jeu',
             lastMessage: last?.body || (last?.attachments.length ? 'Photo' : ''),
             lastMessageAt: last?.createdAt || null,
-            unread: msgs.filter((m) => m.senderId !== current.userId && m.createdAt > through)
-              .length,
+            unread: msgs.filter(
+              (m) => authorId(state, m) !== current.userId && m.createdAt > through,
+            ).length,
           };
         });
       return structuredClone({
@@ -304,22 +441,30 @@ export function createDemoRepository(): Repository {
       });
     },
     async messages(conversationId, before) {
-      authorizedConversation(conversationId);
+      const conversation = authorizedConversation(conversationId);
+      const current = requireIdentity();
+      const state = read();
       const cursor = before ? parseMessageCursor(before) : null;
-      return read()
-        .messages.filter(
+      const messages = visibleMessages(state, conversation, current)
+        .filter(
           (m) =>
-            m.conversationId === conversationId &&
-            (!cursor ||
-              m.createdAt < cursor.createdAt ||
-              (m.createdAt === cursor.createdAt && cursor.id !== null && m.id < cursor.id)),
+            !cursor ||
+            m.createdAt < cursor.createdAt ||
+            (m.createdAt === cursor.createdAt && cursor.id !== null && m.id < cursor.id),
         )
         .sort(compareMessages)
-        .slice(-MESSAGE_PAGE_SIZE);
+        .slice(-MESSAGE_PAGE_SIZE)
+        .map((message) => publicMessage(state, message, current));
+      return structuredClone(messages);
     },
-    async sendMessage(conversationId, body, file, id = uuid()) {
-      authorizedConversation(conversationId);
+    async sendMessage(conversationId, body, file, id = uuid(), options) {
+      const conversation = authorizedConversation(conversationId);
       const current = requireIdentity();
+      if (conversation.kind === 'press' && receivesPress(read(), conversation, current))
+        throw new Error('La boîte de réception de la presse est en lecture seule.');
+      if (conversation.kind === 'private' && options?.anonymous)
+        throw new Error('Les échanges privés avec le maître du jeu ne sont pas anonymes.');
+      const anonymous = conversation.kind === 'press' || options?.anonymous === true;
       if (!body.trim() && !file) throw new Error('Écrivez un message ou choisissez une image.');
       if (body.length > 10000) throw new Error('Le message est limité à 10 000 caractères.');
       let attachments: Attachment[] = [];
@@ -337,17 +482,31 @@ export function createDemoRepository(): Repository {
           },
         ];
       }
+      authorizedConversation(conversationId);
+      if (requireIdentity().userId !== current.userId) throw new AccessExpiredError();
       update((state) => {
-        if (!state.messages.some((m) => m.id === id))
-          state.messages.push({
-            id,
-            conversationId,
-            senderId: current.userId,
-            senderName: current.firstName,
-            body: body.trim(),
-            createdAt: now(),
-            attachments,
-          });
+        if (conversation.kind === 'press' && receivesPress(state, conversation, current))
+          throw new Error('La boîte de réception de la presse est en lecture seule.');
+        const existing = state.messages.find((message) => message.id === id);
+        if (existing) {
+          if (
+            existing.conversationId !== conversationId ||
+            authorId(state, existing) !== current.userId
+          )
+            throw new Error('Ce message ne peut pas être envoyé avec cet identifiant.');
+          return;
+        }
+        state.authors[id] = current.userId;
+        state.messages.push({
+          id,
+          conversationId,
+          senderId: anonymous ? '' : current.userId,
+          senderName: anonymous ? 'Anonyme' : current.firstName,
+          isAnonymous: anonymous,
+          body: body.trim(),
+          createdAt: now(),
+          attachments,
+        });
       });
     },
     async markRead(conversationId, through) {
@@ -390,6 +549,7 @@ export function createDemoRepository(): Repository {
           lastMessageAt: null,
           unread: 0,
         });
+        state.conversations.push(pressConversation(game.id));
       });
       return game;
     },
@@ -473,6 +633,9 @@ export function createDemoRepository(): Repository {
         const convIds = state.conversations.filter((c) => c.participantId === id).map((c) => c.id);
         state.participants = state.participants.filter((p) => p.id !== id);
         state.conversations = state.conversations.filter((c) => c.participantId !== id);
+        state.messages.forEach((message) => {
+          if (convIds.includes(message.conversationId)) delete state.authors[message.id];
+        });
         state.messages = state.messages.filter((m) => !convIds.includes(m.conversationId));
       });
     },

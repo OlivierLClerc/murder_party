@@ -32,6 +32,7 @@ export interface Character {
   age: number;
   portrait: string;
   accent: string;
+  isPress?: boolean;
   context: string;
   dayOf: string;
   relations: Relation[];
@@ -59,6 +60,8 @@ export interface Message {
   conversationId: string;
   senderId: string;
   senderName: string;
+  isAnonymous?: boolean;
+  isOwn?: boolean;
   body: string;
   createdAt: string;
   attachments: Attachment[];
@@ -66,7 +69,7 @@ export interface Message {
 export interface Conversation {
   id: string;
   gameId: string;
-  kind: 'group' | 'private';
+  kind: 'group' | 'private' | 'press';
   title: string;
   participantId: string | null;
   lastMessage: string;
@@ -92,7 +95,13 @@ export interface Repository {
   load(gameId?: string): Promise<Snapshot>;
   messages(conversationId: string, before?: string): Promise<Message[]>;
   refreshMessageImages?(messages: Message[]): Promise<Message[]>;
-  sendMessage(conversationId: string, body: string, file?: File, id?: string): Promise<void>;
+  sendMessage(
+    conversationId: string,
+    body: string,
+    file?: File,
+    id?: string,
+    options?: { anonymous?: boolean },
+  ): Promise<void>;
   markRead(conversationId: string, through: string): Promise<void>;
   subscribe(
     gameId: string,

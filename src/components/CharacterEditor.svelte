@@ -16,7 +16,9 @@
     onCancel: () => void;
   } = $props();
 
-  let draft = $state<Character>(untrack(() => JSON.parse(JSON.stringify(character))));
+  let draft = $state<Character>(
+    untrack(() => ({ isPress: false, ...JSON.parse(JSON.stringify(character)) })),
+  );
   let preview = $state(false);
   let busy = $state(false);
   let error = $state('');
@@ -155,6 +157,10 @@
                   {draft.accent}
                 </span>
               </div>
+            </label>
+            <label class="press-option">
+              <input type="checkbox" bind:checked={draft.isPress} disabled={busy} />
+              <span>Membre de la presse</span>
             </label>
           </div>
         </div>
@@ -468,7 +474,7 @@
     font-size: 0.875rem;
     font-weight: 500;
   }
-  input:not([type='color'], [type='file']),
+  input:not([type='color'], [type='file'], [type='checkbox']),
   textarea {
     box-sizing: border-box;
     width: 100%;
@@ -484,6 +490,24 @@
     resize: vertical;
     min-height: 90px;
     line-height: 1.65;
+  }
+  .press-option {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    width: fit-content;
+    font-size: 0.875rem;
+    cursor: pointer;
+  }
+  .press-option input {
+    width: 18px;
+    height: 18px;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    accent-color: var(--accent);
   }
   .color-field {
     display: flex;

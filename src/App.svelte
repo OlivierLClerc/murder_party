@@ -10,13 +10,18 @@
   let snapshot = $state<Snapshot | null>(null);
   let booting = $state(true);
   let error = $state('');
-  let tab = $state<'character' | 'group' | 'private' | 'admin' | 'inbox'>('character');
+  let tab = $state<'character' | 'group' | 'press' | 'private' | 'admin' | 'inbox'>('character');
   let conversationId = $state('');
   let revision = $state(0);
   let request = 0;
   let subscribedGameId = $derived(snapshot?.game?.id);
   let group = $derived(snapshot?.conversations.find((c) => c.kind === 'group'));
   let privateChat = $derived(snapshot?.conversations.find((c) => c.kind === 'private'));
+  let pressChat = $derived(snapshot?.conversations.find((c) => c.kind === 'press'));
+  let canReceivePress = $derived(
+    snapshot?.identity.role === 'player' &&
+      snapshot.characters.some((character) => character.isPress),
+  );
   let selectedConversation = $derived(snapshot?.conversations.find((c) => c.id === conversationId));
   let totalUnread = $derived(snapshot?.conversations.reduce((n, c) => n + c.unread, 0) || 0);
   async function refresh(gameId?: string) {
@@ -70,6 +75,7 @@
   function navigate(next: typeof tab) {
     tab = next;
     if (next === 'group') conversationId = group?.id || '';
+    if (next === 'press') conversationId = pressChat?.id || '';
     if (next === 'private') conversationId = privateChat?.id || '';
     window.scrollTo({ top: 0 });
   }
@@ -109,7 +115,7 @@
 {:else}
   <div
     class="app-shell"
-    class:chat-mode={tab === 'group' || tab === 'private' || tab === 'inbox'}
+    class:chat-mode={tab === 'group' || tab === 'press' || tab === 'private' || tab === 'inbox'}
     style:--demo-offset={repository.mode === 'demo' ? '39px' : '0px'}
   >
     {#if repository.mode === 'demo'}<div class="demo-strip">
@@ -147,6 +153,8 @@
             Mon personnage
           </button><button class:active={tab === 'group'} onclick={() => navigate('group')}>
             Le groupe{#if group?.unread}<span class="unread">{group.unread}</span>{/if}
+          </button><button class:active={tab === 'press'} onclick={() => navigate('press')}>
+            La presse{#if pressChat?.unread}<span class="unread">{pressChat.unread}</span>{/if}
           </button><button class:active={tab === 'private'} onclick={() => navigate('private')}>
             Le maître du jeu{#if privateChat?.unread}<span class="unread">
                 {privateChat.unread}
@@ -222,9 +230,10 @@
                     </time>{/if}
                 </button>{/each}
             </aside>{/if}
-          {#if selectedConversation}{#key `${snapshot.identity.userId}:${selectedConversation.id}`}<Chat
+          {#if selectedConversation}{#key `${snapshot.identity.userId}:${selectedConversation.id}:${selectedConversation.kind === 'press' && canReceivePress}`}<Chat
                 conversation={selectedConversation}
                 identity={snapshot.identity}
+                canSend={selectedConversation.kind !== 'press' || !canReceivePress}
                 {repository}
                 {revision}
                 onRead={() => {

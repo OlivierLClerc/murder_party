@@ -14,24 +14,28 @@
     repository,
     revision,
     onRead,
+    canSend = true,
   }: {
     conversation: Conversation;
     identity: Identity;
     repository: Repository;
     revision: number;
     onRead: () => void;
+    canSend?: boolean;
   } = $props();
   type Pending = {
     id: string;
     body: string;
     file?: File;
     preview?: string;
+    anonymous: boolean;
     failed: boolean;
     sending: boolean;
   };
   let messages = $state<Message[]>([]);
   let pending = $state<Pending[]>([]);
   let draft = $state('');
+  let anonymous = $state(false);
   let file = $state<File>();
   let preview = $state('');
   let error = $state('');
@@ -40,7 +44,7 @@
   let hasOlder = $state(true);
   let busy = $state(false);
   let scroller: HTMLDivElement;
-  let fileInput: HTMLInputElement;
+  let fileInput = $state<HTMLInputElement>();
   let newMessages = $state(false);
   let zoom = $state<{ url: string; name: string } | null>(null);
   let dialog = $state<HTMLDialogElement>();
@@ -151,7 +155,7 @@
       validateImage(selected);
     } catch (reason) {
       error = reason instanceof Error ? reason.message : 'Cette image ne peut pas être envoyée.';
-      fileInput.value = '';
+      if (fileInput) fileInput.value = '';
       return;
     }
     if (preview) URL.revokeObjectURL(preview);
@@ -166,9 +170,16 @@
     if (fileInput) fileInput.value = '';
   }
   async function deliver(item: Pending) {
+    if (!canSend) {
+      pending = pending.map((p) => (p.id === item.id ? { ...p, failed: true, sending: false } : p));
+      error = 'Cette conversation est en lecture seule.';
+      return;
+    }
     pending = pending.map((p) => (p.id === item.id ? { ...p, sending: true, failed: false } : p));
     try {
-      await repository.sendMessage(conversation.id, item.body, item.file, item.id);
+      await repository.sendMessage(conversation.id, item.body, item.file, item.id, {
+        anonymous: item.anonymous,
+      });
       pending = pending.filter((p) => p.id !== item.id);
       if (item.preview) URL.revokeObjectURL(item.preview);
       await refresh();
@@ -180,12 +191,13 @@
   }
   async function send(event: SubmitEvent) {
     event.preventDefault();
-    if (busy || (!draft.trim() && !file)) return;
+    if (!canSend || busy || (!draft.trim() && !file)) return;
     const item: Pending = {
       id: crypto.randomUUID(),
       body: draft.trim(),
       file,
       preview: file ? URL.createObjectURL(file) : undefined,
+      anonymous: conversation.kind === 'press' || (conversation.kind === 'group' && anonymous),
       failed: false,
       sending: true,
     };
@@ -203,6 +215,13 @@
   }
   function time(value: string) {
     return new Date(value).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  }
+  function isOwn(message: Message) {
+    return message.isOwn ?? message.senderId === identity.userId;
+  }
+  function senderLabel(message: Message) {
+    if (message.isAnonymous) return isOwn(message) ? 'Vous · Anonyme' : 'Anonyme';
+    return isOwn(message) ? 'Vous' : message.senderName;
   }
   function day(value: string) {
     return new Date(value).toLocaleDateString('fr-FR', {
@@ -236,14 +255,18 @@
 />
 <section class="chat" aria-label={conversation.title}>
   <header class="chat-header">
-    <div class="chat-symbol">{conversation.kind === 'group' ? 'P' : 'MJ'}</div>
+    <div class="chat-symbol">
+      {conversation.kind === 'press' ? 'Pr' : conversation.kind === 'group' ? 'P' : 'MJ'}
+    </div>
     <div>
       <h1>
-        {conversation.kind === 'group'
-          ? 'La conversation'
-          : identity.role === 'gm'
-            ? conversation.title
-            : 'Le maître du jeu'}
+        {conversation.kind === 'press'
+          ? 'La presse'
+          : conversation.kind === 'group'
+            ? 'La conversation'
+            : identity.role === 'gm'
+              ? conversation.title
+              : 'Le maître du jeu'}
       </h1>
     </div>
   </header>
@@ -265,7 +288,7 @@
           {loadingOlder ? 'Chargement…' : 'Messages précédents'}
         </button>{/if}
       {#if !messages.length && !pending.length}<div class="chat-empty">
-          <p>Envoyez le premier message.</p>
+          <p>{canSend ? 'Envoyez le premier message.' : 'Aucun message reçu.'}</p>
         </div>{/if}
       {#each messages as message, index (message.id)}
         {#if index === 0 || day(message.createdAt) !== day(messages[index - 1].createdAt)}<p
@@ -273,10 +296,10 @@
           >
             {day(message.createdAt)}
           </p>{/if}
-        <div class="message" class:own={message.senderId === identity.userId}>
+        <div class="message" class:own={isOwn(message)}>
           <div class="message-content">
             <span class="sender">
-              {message.senderId === identity.userId ? 'Vous' : message.senderName}
+              {senderLabel(message)}
             </span>
             <div class="bubble">
               {#each message.attachments as attachment (attachment.id)}<button
@@ -303,7 +326,7 @@
       {/each}
       {#each pending as item (item.id)}<div class="message own">
           <div class="message-content">
-            <span class="sender">Vous</span>
+            <span class="sender">{item.anonymous ? 'Vous · Anonyme' : 'Vous'}</span>
             <div class="bubble pending">
               {#if item.preview}<img
                   class="pending-image"
@@ -314,7 +337,7 @@
               {#if item.failed}<button
                   class="retry"
                   onclick={() => deliver(item)}
-                  disabled={item.sending}
+                  disabled={item.sending || !canSend}
                 >
                   Échec de l’envoi · Réessayer
                 </button>{:else}<span class="sending">Envoi en cours…</span>{/if}
@@ -332,70 +355,85 @@
         ×
       </button>
     </div>{/if}
-  <form class="composer" onsubmit={send}>
-    {#if preview}<div class="attachment-preview">
-        <img src={preview} alt="Aperçu de la pièce jointe" /><span>{file?.name}</span><button
+  {#if canSend}
+    <form class="composer" onsubmit={send}>
+      {#if conversation.kind === 'group'}
+        <label class="anonymous-option">
+          <input type="checkbox" bind:checked={anonymous} />
+          <span>Envoyer anonymement</span>
+        </label>
+      {:else if conversation.kind === 'press'}
+        <label class="anonymous-option">
+          <input type="checkbox" checked disabled />
+          <span>Envoyer anonymement</span>
+        </label>
+      {/if}
+      {#if preview}<div class="attachment-preview">
+          <img src={preview} alt="Aperçu de la pièce jointe" /><span>{file?.name}</span><button
+            type="button"
+            onclick={clearFile}
+            aria-label="Retirer l’image"
+          >
+            ×
+          </button>
+        </div>{/if}
+      <div class="composer-row">
+        <input
+          class="sr-only"
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          bind:this={fileInput}
+          onchange={chooseFile}
+          tabindex="-1"
+          aria-label="Choisir une image"
+        /><button
           type="button"
-          onclick={clearFile}
-          aria-label="Retirer l’image"
+          class="attach"
+          onclick={() => fileInput?.click()}
+          aria-label="Joindre une image"
+          title="Joindre une image"
         >
-          ×
+          <svg
+            width="22"
+            height="22"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+          >
+            <rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8" cy="8" r="1.5" /><path
+              d="m3 17 5-5 4 4 4-6 5 7"
+            />
+          </svg>
+        </button><textarea
+          aria-label="Votre message"
+          placeholder="Écrivez votre message…"
+          bind:value={draft}
+          rows="1"
+          maxlength="5000"
+          onkeydown={(event) => {
+            if (
+              event.key === 'Enter' &&
+              !event.shiftKey &&
+              !event.isComposing &&
+              window.matchMedia('(min-width: 681px)').matches
+            ) {
+              event.preventDefault();
+              event.currentTarget.form?.requestSubmit();
+            }
+          }}></textarea><button
+          type="submit"
+          class="send"
+          disabled={busy || (!draft.trim() && !file)}
+          aria-label="Envoyer le message"
+        >
+          Envoyer
         </button>
-      </div>{/if}
-    <div class="composer-row">
-      <input
-        class="sr-only"
-        type="file"
-        accept="image/jpeg,image/png,image/webp"
-        bind:this={fileInput}
-        onchange={chooseFile}
-        tabindex="-1"
-        aria-label="Choisir une image"
-      /><button
-        type="button"
-        class="attach"
-        onclick={() => fileInput.click()}
-        aria-label="Joindre une image"
-        title="Joindre une image"
-      >
-        <svg
-          width="22"
-          height="22"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.5"
-        >
-          <rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8" cy="8" r="1.5" /><path
-            d="m3 17 5-5 4 4 4-6 5 7"
-          />
-        </svg>
-      </button><textarea
-        aria-label="Votre message"
-        placeholder="Écrivez votre message…"
-        bind:value={draft}
-        rows="1"
-        maxlength="5000"
-        onkeydown={(event) => {
-          if (
-            event.key === 'Enter' &&
-            !event.shiftKey &&
-            !event.isComposing &&
-            window.matchMedia('(min-width: 681px)').matches
-          ) {
-            event.preventDefault();
-            event.currentTarget.form?.requestSubmit();
-          }
-        }}></textarea><button
-        type="submit"
-        class="send"
-        disabled={busy || (!draft.trim() && !file)}
-        aria-label="Envoyer le message"
-      >
-        Envoyer
-      </button>
-    </div>
-  </form>
+      </div>
+    </form>
+  {:else}
+    <p class="read-only">Boîte de réception de la presse · Lecture seule</p>
+  {/if}
 </section>
 {#if zoom}<dialog bind:this={dialog} onclose={() => (zoom = null)} aria-label="Image agrandie">
     <button
@@ -546,10 +584,41 @@
     border-top: 1px solid #d5d5cd;
     padding: 18px 0 8px;
   }
+  .read-only {
+    flex-shrink: 0;
+    margin: 0;
+    padding: 20px 0 12px;
+    border-top: 1px solid #d5d5cd;
+    color: #5e5e56;
+    font-size: 0.8125rem;
+    text-align: center;
+  }
   .composer-row {
     display: flex;
     align-items: center;
     gap: 10px;
+  }
+  .anonymous-option {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: fit-content;
+    min-height: 36px;
+    margin-bottom: 8px;
+    color: #5e5e56;
+    font-size: 0.8125rem;
+    cursor: pointer;
+  }
+  .anonymous-option input {
+    width: 17px;
+    height: 17px;
+    min-height: 0;
+    padding: 0;
+    margin: 0;
+    accent-color: var(--accent);
+  }
+  .anonymous-option:has(input:disabled) {
+    cursor: default;
   }
   .attach {
     background: none;

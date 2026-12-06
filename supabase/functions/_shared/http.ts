@@ -16,7 +16,7 @@ export function headers(request: Request): Headers {
 export function reply(request: Request, body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: headers(request) });
 }
-export function preflight(request: Request): Response | null {
+export function preflight(request: Request, maxBodyBytes = 8192): Response | null {
   if (request.method === 'OPTIONS')
     return new Response(null, { status: 204, headers: headers(request) });
   if (request.method !== 'POST') return reply(request, { error: 'Méthode non autorisée.' }, 405);
@@ -24,7 +24,7 @@ export function preflight(request: Request): Response | null {
   if (origin && !headers(request).has('Access-Control-Allow-Origin'))
     return reply(request, { error: 'Origine non autorisée.' }, 403);
   const length = Number(request.headers.get('content-length') || 0);
-  if (length > 8192) return reply(request, { error: 'Requête trop longue.' }, 413);
+  if (length > maxBodyBytes) return reply(request, { error: 'Requête trop longue.' }, 413);
   return null;
 }
 export async function readBody(request: Request): Promise<Record<string, unknown>> {

@@ -1,7 +1,7 @@
 // Runs the real migration and PostgreSQL RLS in PGlite. Auth and Storage service
 // tables/functions are minimal fixtures; this does NOT simulate GoTrue/Realtime.
 import { PGlite } from '@electric-sql/pglite';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 
@@ -31,25 +31,30 @@ await db.exec(`
   grant execute on all functions in schema auth to authenticated,anon,service_role;
   create schema storage;
   create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
-  create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text references storage.buckets(id),name text,unique(bucket_id,name));
+  create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text references storage.buckets(id),name text,owner_id text,owner uuid,metadata jsonb,unique(bucket_id,name));
   alter table storage.objects enable row level security;
   create function storage.foldername(name text) returns text[] language sql immutable as $f$ select (string_to_array(name,'/'))[1:array_length(string_to_array(name,'/'),1)-1] $f$;
   grant usage on schema public,storage to authenticated,anon,service_role;
   grant select,insert,delete on storage.objects to authenticated;
   grant execute on function storage.foldername(text) to authenticated;
 `);
-let sql = await readFile(
-  new URL('../supabase/migrations/202612060001_initial.sql', import.meta.url),
-  'utf8',
-);
-sql = sql
-  .replace(/^create extension.*$/m, '-- pgcrypto is not needed: core gen_random_uuid is available.')
-  .replace(
-    /^alter publication.*$/m,
-    '-- Logical replication requires real Supabase; exercised by test-backend.mjs.',
-  );
-await db.exec(sql);
-check(true, 'Migration executes in PostgreSQL');
+const migrationDirectory = new URL('../supabase/migrations/', import.meta.url);
+const migrations = (await readdir(migrationDirectory))
+  .filter((name) => name.endsWith('.sql'))
+  .sort();
+for (const name of migrations) {
+  const sql = (await readFile(new URL(name, migrationDirectory), 'utf8'))
+    .replace(
+      /^create extension.*$/gm,
+      '-- pgcrypto is not needed: core gen_random_uuid is available.',
+    )
+    .replace(
+      /^alter publication.*$/gm,
+      '-- Logical replication requires real Supabase; exercised by test-backend.mjs.',
+    );
+  await db.exec(sql);
+  check(true, `${name} executes in PostgreSQL`);
+}
 await db.query('insert into auth.users(id) values($1),($2),($3),($4)', [gm, gm2, a, b]);
 await db.query('insert into game_masters(user_id,first_name) values($1,$2),($3,$4)', [
   gm,
@@ -156,8 +161,8 @@ await as(a, ga, async () => {
     'Player cannot read GM identity table',
   );
   check(
-    (await db.query('select * from conversations')).rows.length === 2,
-    'Player sees group and own private only',
+    (await db.query('select * from conversations')).rows.length === 3,
+    'Player sees group, press and own private only',
   );
   check(
     (await db.query('select * from conversation_members')).rows.length === 2,
@@ -299,6 +304,413 @@ await as(b, gb, async () => {
     'Read watermark never moves backwards',
   );
 });
+const anonymousMessage = randomUUID();
+for (let retry = 0; retry < 2; retry++)
+  await as(a, ga, () =>
+    db.query('select send_message($1,$2,$3,null,true)', [
+      anonymousMessage,
+      group,
+      'Message sans signature',
+    ]),
+  );
+check(
+  Number(
+    (await one('select count(*) as count from messages where id=$1', [anonymousMessage])).count,
+  ) === 1,
+  'Anonymous retry remains idempotent',
+);
+await as(b, gb, async () => {
+  const row = await one('select * from messages where id=$1', [anonymousMessage]);
+  check(
+    row.sender_id === null && row.sender_name === 'Anonyme' && row.is_anonymous,
+    'Raw anonymous message hides identity',
+  );
+  check(
+    !JSON.stringify(row).includes(a) && !JSON.stringify(row).includes('Alice'),
+    'No public field contains the anonymous author',
+  );
+  check(
+    (
+      await db.query('select id from own_message_ids(array[$1,$2]::uuid[])', [
+        msg,
+        anonymousMessage,
+      ])
+    ).rows.length === 0,
+    'Own-message lookup cannot reveal another author',
+  );
+  check(
+    Number(
+      (await one('select * from conversation_summaries($1) where id=$2', [game, group])).unread,
+    ) === 1,
+    'Incoming anonymous message counts as unread',
+  );
+  await db.query('select mark_read($1,$2)', [group, row.created_at]);
+  check(
+    Number(
+      (await one('select * from conversation_summaries($1) where id=$2', [game, group])).unread,
+    ) === 0,
+    'Anonymous message can be marked read',
+  );
+});
+await as(a, ga, async () => {
+  const owned = (
+    await db.query('select id from own_message_ids(array[$1,$2,$3]::uuid[])', [
+      msg,
+      anonymousMessage,
+      randomUUID(),
+    ])
+  ).rows;
+  check(
+    owned.length === 2 && owned.some((row) => row.id === anonymousMessage),
+    'Author can recognize their own anonymous message',
+  );
+  check(
+    Number(
+      (await one('select * from conversation_summaries($1) where id=$2', [game, group])).unread,
+    ) === 0,
+    'Own anonymous message is excluded from unread',
+  );
+});
+await fails(
+  b,
+  gb,
+  () => db.query('select * from app_private.message_authors'),
+  'Private author mapping cannot be selected',
+);
+await fails(
+  b,
+  gb,
+  () => db.query('select send_message($1,$2,$3,null,true)', [anonymousMessage, group, 'Forged']),
+  'Another participant cannot retry an anonymous message ID',
+);
+await fails(
+  a,
+  ga,
+  () => db.query('select send_message($1,$2,$3,null,true)', [randomUUID(), privateA, 'Forbidden']),
+  'Anonymous option cannot be used in a private GM conversation',
+);
+await as(gm2, null, async () =>
+  check(
+    (await db.query('select id from own_message_ids(array[$1]::uuid[])', [anonymousMessage])).rows
+      .length === 0,
+    'Own-message lookup does not cross game boundaries',
+  ),
+);
+
+const anonymousImage = randomUUID();
+const anonymousPath = (
+  await as(a, ga, () =>
+    one('select prepare_anonymous_upload($1,$2) as path', [anonymousImage, group]),
+  )
+).path;
+check(
+  anonymousPath === `${group}/anonymous/${anonymousImage}.jpg`,
+  'Anonymous image reservation uses an opaque path',
+);
+await fails(
+  b,
+  gb,
+  () => db.query('select prepare_anonymous_upload($1,$2)', [anonymousImage, group]),
+  'Another participant cannot reuse an anonymous upload reservation',
+);
+await fails(
+  a,
+  ga,
+  () =>
+    db.query('insert into storage.objects(bucket_id,name) values($1,$2)', [
+      'attachments',
+      anonymousPath,
+    ]),
+  'Anonymous image cannot be uploaded through the ordinary user-owned path',
+);
+await fails(
+  a,
+  ga,
+  () => db.query('select * from app_private.anonymous_uploads'),
+  'Anonymous upload author reservation stays private',
+);
+const anonymousAttachment = {
+  id: randomUUID(),
+  path: anonymousPath,
+  name: 'author-private-name.jpg',
+  mime_type: 'image/jpeg',
+  size: 1024,
+};
+await db.query('insert into storage.objects(bucket_id,name,owner_id,owner) values($1,$2,$3,$4)', [
+  'attachments',
+  anonymousPath,
+  a,
+  a,
+]);
+await fails(
+  a,
+  ga,
+  () =>
+    db.query('select send_message($1,$2,$3,$4,true)', [
+      anonymousImage,
+      group,
+      '',
+      anonymousAttachment,
+    ]),
+  'Anonymous attachment rejects identity-bearing Storage ownership metadata',
+);
+await db.query('update storage.objects set owner_id=null,owner=null where name=$1', [
+  anonymousPath,
+]);
+await as(a, ga, () =>
+  db.query('select send_message($1,$2,$3,$4,true)', [
+    anonymousImage,
+    group,
+    '',
+    anonymousAttachment,
+  ]),
+);
+await as(b, gb, async () => {
+  const attachment = await one('select * from message_attachments where message_id=$1', [
+    anonymousImage,
+  ]);
+  check(
+    attachment.name === 'image.jpg' && attachment.path === anonymousPath,
+    'Anonymous attachment exposes only a generic filename and opaque path',
+  );
+  const stored = await one('select * from storage.objects where name=$1', [anonymousPath]);
+  check(
+    stored.owner_id === null && stored.owner === null,
+    'Readable Storage metadata does not identify anonymous uploader',
+  );
+});
+// The press inbox is shared, but each ordinary participant sees only their submissions.
+const c = randomUUID();
+sessions.set(c, randomUUID());
+await db.query('insert into auth.users(id) values($1)', [c]);
+const cp = character(game, 'C PRESS PEER');
+await as(gm, null, () => db.query('select save_character($1)', [cp]));
+const pc = await one(
+  'insert into participants(game_id,user_id,first_name,character_id) values($1,$2,$3,$4) returning *',
+  [game, c, 'Charlie', cp.id],
+);
+const gc = pc.access_generation;
+await db.query('select register_participant_session($1,$2,$3)', [pc.id, gc, sessions.get(c)]);
+cb.isPress = true;
+await as(gm, null, () => db.query('select save_character($1)', [cb]));
+const press = (await one("select id from conversations where game_id=$1 and kind='press'", [game]))
+  .id;
+const otherPress = (
+  await one("select id from conversations where game_id=$1 and kind='press'", [game2])
+).id;
+check(
+  Number(
+    (
+      await one("select count(*) as count from conversations where game_id=$1 and kind='press'", [
+        game,
+      ])
+    ).count,
+  ) === 1,
+  'Exactly one press inbox is created per game',
+);
+const pressA = randomUUID(),
+  pressC = randomUUID();
+await as(a, ga, () =>
+  db.query('select send_message($1,$2,$3,null,false)', [pressA, press, 'Soumission A']),
+);
+await as(c, gc, () => db.query('select send_message($1,$2,$3)', [pressC, press, 'Soumission C']));
+for (const [user, generation, expectedId] of [
+  [a, ga, pressA],
+  [c, gc, pressC],
+]) {
+  await as(user, generation, async () => {
+    const rows = (await db.query('select * from messages where conversation_id=$1', [press])).rows;
+    check(
+      rows.length === 1 && rows[0].id === expectedId,
+      'Ordinary participant can read only their own press submission',
+    );
+    check(
+      rows[0].is_anonymous && rows[0].sender_id === null && rows[0].sender_name === 'Anonyme',
+      'Press forces anonymity even with false or missing flag',
+    );
+    const summary = await one('select * from conversation_summaries($1) where id=$2', [
+      game,
+      press,
+    ]);
+    check(
+      summary.last_message === rows[0].body && Number(summary.unread) === 0,
+      'Press latest preview and unread count do not disclose another submission',
+    );
+  });
+}
+await as(b, gb, async () => {
+  const rows = (await db.query('select * from messages where conversation_id=$1', [press])).rows;
+  check(
+    rows.length === 2 &&
+      rows.every((row) => row.sender_id === null && row.sender_name === 'Anonyme'),
+    'Assigned press character reads all submissions without sender identity',
+  );
+  const summary = await one('select * from conversation_summaries($1) where id=$2', [game, press]);
+  check(
+    summary.last_message === 'Soumission C' && Number(summary.unread) === 2,
+    'Press recipient sees latest incoming submission and correct unread count',
+  );
+  await db.query('select mark_read($1,$2)', [press, summary.last_message_at]);
+  check(
+    Number(
+      (await one('select * from conversation_summaries($1) where id=$2', [game, press])).unread,
+    ) === 0,
+    'Press recipient can mark incoming submissions read',
+  );
+  check(
+    (await db.query('select id from own_message_ids(array[$1,$2]::uuid[])', [pressA, pressC])).rows
+      .length === 0,
+    'Press role does not expose ownership mappings',
+  );
+});
+await fails(
+  b,
+  gb,
+  () => db.query('select send_message($1,$2,$3)', [randomUUID(), press, 'Forbidden reply']),
+  'Press recipient has a read-only inbox and cannot reply',
+);
+await fails(
+  b,
+  gb,
+  () => db.query('select prepare_anonymous_upload($1,$2)', [randomUUID(), press]),
+  'Press recipient cannot prepare an image reply',
+);
+for (const [user, generation] of [
+  [a, ga],
+  [b, gb],
+])
+  await fails(
+    user,
+    generation,
+    () =>
+      db.query('insert into storage.objects(bucket_id,name) values($1,$2)', [
+        'attachments',
+        `${press}/${user}/${randomUUID()}.jpg`,
+      ]),
+    'Press images cannot use a direct user-owned Storage path',
+  );
+await as(gm, null, async () => {
+  check(
+    (await db.query('select * from conversations where id=$1', [press])).rows.length === 0,
+    'GM cannot read press conversation metadata',
+  );
+  check(
+    (await db.query('select * from messages where conversation_id=$1', [press])).rows.length === 0,
+    'GM cannot read press submissions',
+  );
+  check(
+    (await db.query('select * from conversation_summaries($1) where id=$2', [game, press])).rows
+      .length === 0,
+    'GM summaries omit press inbox',
+  );
+});
+await fails(
+  gm,
+  null,
+  () => db.query('select send_message($1,$2,$3)', [randomUUID(), press, 'Forbidden']),
+  'GM cannot submit to press',
+);
+await fails(
+  gm,
+  null,
+  () => db.query('select prepare_anonymous_upload($1,$2)', [randomUUID(), press]),
+  'GM cannot prepare press image upload',
+);
+await fails(
+  gm,
+  null,
+  () => db.query('select mark_read($1,now())', [press]),
+  'GM cannot mark press submissions read',
+);
+await fails(
+  a,
+  ga,
+  () => db.query('select send_message($1,$2,$3)', [randomUUID(), otherPress, 'Forbidden']),
+  'Player cannot submit to another game press',
+);
+await fails(
+  c,
+  gc,
+  () => db.query('select send_message($1,$2,$3)', [pressA, press, 'Forged']),
+  'Ordinary participant cannot retry another anonymous press submission',
+);
+const pressImage = randomUUID();
+const pressPath = (
+  await as(a, ga, () => one('select prepare_anonymous_upload($1,$2) as path', [pressImage, press]))
+).path;
+await db.query('insert into storage.objects(bucket_id,name) values($1,$2)', [
+  'attachments',
+  pressPath,
+]);
+await as(a, ga, () =>
+  db.query('select send_message($1,$2,$3,$4,false)', [
+    pressImage,
+    press,
+    '',
+    {
+      id: randomUUID(),
+      path: pressPath,
+      name: 'private-name.jpg',
+      mime_type: 'image/jpeg',
+      size: 1024,
+    },
+  ]),
+);
+for (const [user, generation, canRead] of [
+  [a, ga, true],
+  [b, gb, true],
+  [c, gc, false],
+  [gm, null, false],
+]) {
+  await as(user, generation, async () => {
+    check(
+      (await db.query('select * from message_attachments where message_id=$1', [pressImage])).rows
+        .length === Number(canRead),
+      'Press attachment access follows visible-message access',
+    );
+    check(
+      (await db.query('select * from storage.objects where name=$1', [pressPath])).rows.length ===
+        Number(canRead),
+      'Press Storage access follows author or assigned press role',
+    );
+  });
+}
+cb.isPress = false;
+await as(gm, null, () => db.query('select save_character($1)', [cb]));
+await as(b, gb, async () => {
+  check(
+    (await db.query('select * from messages where conversation_id=$1', [press])).rows.length === 0,
+    'Removing character press flag immediately hides submissions',
+  );
+  check(
+    (await db.query('select * from storage.objects where name=$1', [pressPath])).rows.length === 0,
+    'Removing press flag immediately hides press images',
+  );
+  const summary = await one('select * from conversation_summaries($1) where id=$2', [game, press]);
+  check(
+    summary.last_message === '' && Number(summary.unread) === 0,
+    'Former press recipient no longer sees hidden latest preview',
+  );
+});
+cb.isPress = true;
+await as(gm, null, () => db.query('select save_character($1)', [cb]));
+await db.query('update participants set character_id=null where id=$1', [pb.id]);
+await db.query('update participants set character_id=$1 where id=$2', [cb.id, pc.id]);
+await as(b, gb, async () =>
+  check(
+    (await db.query('select * from messages where conversation_id=$1', [press])).rows.length === 0,
+    'Unassigning press character removes prior recipient access',
+  ),
+);
+await as(c, gc, async () =>
+  check(
+    (await db.query('select * from messages where conversation_id=$1', [press])).rows.length === 3,
+    'Assigning press character grants new recipient access to existing submissions',
+  ),
+);
+await db.query('update participants set character_id=$1 where id=$2', [cp.id, pc.id]);
+await db.query('update participants set character_id=$1 where id=$2', [cb.id, pb.id]);
+
 const secretMessage = randomUUID();
 await as(gm, null, () =>
   db.query('select send_message($1,$2,$3)', [secretMessage, privateB, 'Secret Bob']),
@@ -416,6 +828,19 @@ await db.query('select revoke_access_code($1)', [pa.id]);
 await as(a, ga, async () =>
   check((await db.query('select * from characters')).rows.length === 0, 'Revoked JWT cannot read'),
 );
+await as(a, ga, async () =>
+  check(
+    (await db.query('select id from own_message_ids(array[$1]::uuid[])', [anonymousMessage])).rows
+      .length === 0,
+    'Revocation also removes anonymous ownership lookup access',
+  ),
+);
+await as(a, ga, async () =>
+  check(
+    (await db.query('select * from messages where conversation_id=$1', [press])).rows.length === 0,
+    'Revoked author cannot read their press submissions',
+  ),
+);
 await fails(
   a,
   ga,
@@ -466,6 +891,23 @@ await as(gm, null, () => db.query('delete from characters where id=$1', [ca.id])
 check(
   (await one('select character_id from participants where id=$1', [pa.id])).character_id === null,
   'Character removal unassigns participant',
+);
+await db.query('select revoke_access_code($1)', [pb.id]);
+await as(b, gb, async () => {
+  check(
+    (await db.query('select * from messages where conversation_id=$1', [press])).rows.length === 0,
+    'Revoked press recipient cannot read submissions',
+  );
+  check(
+    (await db.query('select * from storage.objects where name=$1', [pressPath])).rows.length === 0,
+    'Revoked press recipient cannot read press images',
+  );
+});
+await fails(
+  b,
+  gb,
+  () => db.query('select send_message($1,$2,$3)', [randomUUID(), press, 'Revoked']),
+  'Revoked press recipient cannot submit messages',
 );
 await db.query('delete from participants where id=$1', [pb.id]);
 check(

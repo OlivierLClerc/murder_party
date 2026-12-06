@@ -2,7 +2,7 @@
 
 Application de murder party réutilisable, en français, avec une interface éditoriale inspirée de la référence fournie : portraits, typographie noire, fonds clairs et accents configurables. Svelte 5, TypeScript et Vite côté navigateur ; Supabase Auth, PostgreSQL, Realtime, Storage et Edge Functions côté serveur. Hébergement statique prévu sur GitHub Pages.
 
-**État de livraison : projet local fonctionnel et backend Supabase de développement validé.** La migration et les deux fonctions sont déployées ; une partie fictive complète est disponible avec neuf codes personnels de 10 caractères. Les tests réels Auth, Realtime, Storage et permissions ont réussi le 6 décembre 2026. Le déploiement GitHub Pages et les essais sur téléphones restent à vérifier. La démonstration locale est explicitement signalée.
+Le projet comprend une démonstration locale explicitement signalée et une intégration Supabase réelle. Il inclut désormais l'envoi anonyme dans le groupe et une boîte de réception commune aux personnages de presse. Le [rapport de validation](docs/VALIDATION.md) distingue les vérifications locales des essais sur le backend réel. Le déploiement GitHub Pages et les essais sur téléphones restent à vérifier.
 
 ## Démarrer en local
 
@@ -15,16 +15,17 @@ npm run dev
 
 Ouvrir `http://127.0.0.1:5173`. Sans variables Supabase en développement, deux boutons donnent accès à la démonstration : **Découvrir mon personnage** et **Ouvrir l'espace MJ**. Ouvrir un deuxième onglet avec une nouvelle navigation vers cette URL pour explorer les deux rôles et échanger des messages locaux. Les sessions de démo sont propres à chaque onglet ; les données fictives sont partagées entre onglets du même navigateur et conservées dans `localStorage`.
 
-Les neuf fiches sont accessibles dans **Administration → Personnages**, avec un aperçu individuel. Le joueur voit uniquement sa fiche et ses deux conversations dans l'interface. Les données de démonstration ne sont pas confidentielles : ce mode n'est ni une authentification sécurisée, ni un serveur de messagerie. Il ne communique pas entre appareils. Ne jamais y saisir les véritables secrets d'une partie.
+Les onze fiches sont accessibles dans **Administration → Personnages**, avec un aperçu individuel : les neuf personnages initiaux et **PRESS 01** / **PRESS 02**, attribués à **Presse 1** / **Presse 2**. Le joueur voit sa fiche, le groupe, sa conversation privée MJ et **La presse**. La démo existante reçoit ces deux personnages et la boîte Presse lors de sa mise à niveau. Ses données ne sont pas confidentielles : ce mode n'est ni une authentification sécurisée, ni un serveur de messagerie. Il ne communique pas entre appareils. Ne jamais y saisir les véritables secrets d'une partie.
 
 Pour réinitialiser la démo, supprimer les clés `entracte.demo.v1` de `localStorage` et `entracte.demo.session` de `sessionStorage` dans les outils du navigateur, puis recharger. Aucune donnée Supabase n'est affectée.
 
 ## Fonctionnalités
 
 - Fiche réutilisable : portrait, identité, contexte, jour J, relations, informations confidentielles et objectifs avec points informatifs. Paragraphes, gras, italique et listes ; HTML nettoyé avant affichage.
-- Navigation mobile permanente entre personnage, groupe et conversation privée MJ, avec non-lus.
-- Messages texte et images, aperçu avant envoi, agrandissement, historique paginé, vrais prénoms, heures, états d'envoi et réessai sans doublon. Rattrapage des messages après reconnexion.
-- Administration : créer/sélectionner/renommer une partie, gérer participants et affectations, générer/copier/régénérer/révoquer les codes, éditer les fiches et réordonner leurs entrées, consulter toutes les conversations.
+- Navigation mobile permanente entre personnage, groupe, presse et conversation privée MJ, avec non-lus.
+- Messages texte et images, aperçu avant envoi, agrandissement, historique paginé, heures, états d'envoi et réessai sans doublon. Les messages ordinaires portent le vrai prénom ; le groupe propose aussi un envoi anonyme. Rattrapage des messages après reconnexion.
+- Presse : les joueurs sans rôle Presse envoient des informations toujours anonymes et voient leurs propres envois. Les participants affectés à un personnage **Membre de la presse** partagent la réception de tous les envois, en lecture seule, sans réponse possible. Le compte MJ n'a pas accès à cette boîte ni à l'identité des auteurs anonymes.
+- Administration : créer/sélectionner/renommer une partie, gérer participants et affectations, générer/copier/régénérer/révoquer les codes, éditer les fiches et réordonner leurs entrées, désigner les personnages de presse, consulter le groupe et les conversations privées MJ.
 - Images redimensionnées à 1 600 pixels maximum, réencodées en JPEG à qualité 80 %, métadonnées retirées. Entrée JPEG/PNG/WebP jusqu'à 15 Mio ; stockage privé limité à 5 Mio par objet.
 - Aucune mécanique de validation d'objectif, calcul de score, conversation joueur-joueur, appel ou notification push.
 
@@ -33,9 +34,9 @@ Pour réinitialiser la démo, supprimer les clés `entracte.demo.v1` de `localSt
 Le [guide Supabase](supabase/README.md) contient les commandes détaillées, les secrets des fonctions, le modèle de sécurité et les tests. Résumé :
 
 1. Créer un projet Supabase de développement.
-2. Appliquer `supabase/migrations/202612060001_initial.sql` via la CLI (`supabase link`, `supabase db push --remote`) ou l'éditeur SQL d'un projet neuf. L'option `--remote` cible le projet Supabase lié ; sans elle, la CLI actuelle cible une base locale.
+2. Appliquer les migrations dans l'ordre : `202612060001_initial.sql`, puis `202612060002_press_anonymous.sql`, via la CLI (`supabase link`, `supabase db push --remote`) ou l'éditeur SQL. La seconde étend une installation existante et ajoute une boîte Presse par partie. L'option `--remote` cible le projet Supabase lié ; sans elle, la CLI actuelle cible une base locale.
 3. Désactiver l'inscription publique et l'authentification anonyme. Conserver email/mot de passe pour le MJ. Régler la durée des JWT à 15 minutes et la Site URL sur le frontend.
-4. Configurer `ALLOWED_ORIGINS` et `LOGIN_RATE_LIMIT_SECRET`, puis déployer les fonctions `access-code-login` et `manage-participant`. Leur configuration `verify_jwt=false` est intentionnelle ; l'administration valide son bearer token côté serveur.
+4. Configurer `ALLOWED_ORIGINS` et `LOGIN_RATE_LIMIT_SECRET`, puis déployer `access-code-login`, `manage-participant` et `upload-anonymous-image`. Les trois utilisent les mêmes origines autorisées. Leur configuration `verify_jwt=false` est intentionnelle : les fonctions privilégiées valident le bearer token côté serveur, puis les droits en base.
 5. Copier `.env.backend-test.example` vers `.env.backend-test`, remplir les valeurs serveur et créer le MJ avec `npm run seed:gm`. Ce fichier et `.local/` sont ignorés par Git.
 6. Copier `.env.example` vers `.env`, renseigner l'URL Supabase et la clé publique `anon`, laisser `VITE_DEMO_MODE=false`, puis relancer Vite.
 
@@ -48,36 +49,38 @@ BASE_PATH=/
 
 **Ne jamais mettre de clé `service_role`, de mot de passe MJ ou de code participant dans une variable `VITE_*`, un fichier public ou Git.** La clé `anon` est publique ; la protection repose sur les politiques RLS, les contraintes SQL et les contrôles serveur.
 
-Pour initialiser une démonstration **réelle** sur un projet Supabase de développement distinct, définir `CONFIRM_DEVELOPMENT_SEED=yes` dans `.env.backend-test`, puis lancer `npm run seed:demo`. Ce script crée un MJ, neuf participants avec identités Auth, neuf personnages fictifs et dix conversations avec messages. Les codes sont conservés dans le fichier privé local `.local/seed-access.json`. Aucun mot de passe ni code connu n'est livré avec les fixtures. `supabase/seed.sql` est volontairement neutre pour éviter l'insertion accidentelle d'identifiants partagés.
+Pour initialiser une démonstration **réelle** sur un projet Supabase de développement distinct, définir `CONFIRM_DEVELOPMENT_SEED=yes` dans `.env.backend-test`, puis lancer `npm run seed:demo`. Ce script prépare un MJ, onze participants avec identités Auth, onze personnages fictifs dont **PRESS 01** et **PRESS 02**, et treize conversations : groupe, onze discussions privées MJ et boîte Presse. Les messages d'exemple restent du Lorem Ipsum. Les codes sont conservés dans le fichier privé local `.local/seed-access.json`. Aucun mot de passe ni code connu n'est livré avec les fixtures. `supabase/seed.sql` est volontairement neutre pour éviter l'insertion accidentelle d'identifiants partagés.
 
 Si une initialisation est interrompue, relancer `npm run seed:demo` avec le même `DEMO_GAME_NAME` (par défaut `[DÉMO] ENTRACTE`). Le script complète les éléments manquants sans remplacer les fiches existantes ni régénérer les codes. Il sauvegarde chaque nouveau code immédiatement. Si un ancien code n'a jamais été enregistré localement, le régénérer individuellement dans l'espace MJ. Les correspondances ambiguës arrêtent la reprise avec un message explicatif.
 
 ## Architecture
 
-| Module | Responsabilité |
-|---|---|
-| `src/App.svelte` | Session, navigation, partie sélectionnée, rafraîchissement et abonnements |
-| `src/components/Login.svelte` | Code joueur, connexion MJ et entrée de démonstration explicite |
-| `src/components/CharacterSheet.svelte` | Modèle unique de fiche, portrait et sections responsive |
-| `src/components/RichText.svelte` | Markdown limité et assainissement DOMPurify |
-| `src/components/Chat.svelte` | Lecture, pagination, pièces jointes, non-lus, réessais et agrandissement |
-| `src/components/Admin.svelte` | Gestion des parties, participants, codes et boîte de réception |
-| `src/components/CharacterEditor.svelte` | Éditeur structuré, ordre des entrées, upload et aperçu |
-| `src/lib/types.ts` | Contrats métier et interface commune des dépôts de données |
-| `src/lib/repository.ts` | Sélection explicite du backend réel ou de la démo |
-| `src/lib/supabase.ts` | Auth, accès SQL/RPC, Storage signé, Realtime et resynchronisation |
-| `src/lib/demo.ts` | Fixtures fictives, persistance locale et échanges entre onglets |
-| `src/lib/images.ts` | Validation, redimensionnement et compression des images |
-| `supabase/migrations/` | Schéma, contraintes, index, transactions, RLS, buckets et publication |
-| `supabase/functions/` | Échange sécurisé des codes et administration des participants |
-| `scripts/seed-backend.mjs` | Création du premier MJ et fixtures de développement facultatives |
-| `scripts/test-db.mjs` | Exécution locale des tests de politiques PostgreSQL avec PGlite |
-| `scripts/test-backend.mjs` | Tests d'intégration sur un véritable projet Supabase |
-| `.github/workflows/pages.yml` | Vérification, compilation et publication GitHub Pages |
+| Module                                  | Responsabilité                                                                        |
+| --------------------------------------- | ------------------------------------------------------------------------------------- |
+| `src/App.svelte`                        | Session, navigation, partie sélectionnée, rafraîchissement et abonnements             |
+| `src/components/Login.svelte`           | Code joueur, connexion MJ et entrée de démonstration explicite                        |
+| `src/components/CharacterSheet.svelte`  | Modèle unique de fiche, portrait et sections responsive                               |
+| `src/components/RichText.svelte`        | Markdown limité et assainissement DOMPurify                                           |
+| `src/components/Chat.svelte`            | Lecture, pagination, pièces jointes, non-lus, réessais et agrandissement              |
+| `src/components/Admin.svelte`           | Gestion des parties, participants, codes et boîte de réception                        |
+| `src/components/CharacterEditor.svelte` | Éditeur structuré, ordre des entrées, upload et aperçu                                |
+| `src/lib/types.ts`                      | Contrats métier et interface commune des dépôts de données                            |
+| `src/lib/repository.ts`                 | Sélection explicite du backend réel ou de la démo                                     |
+| `src/lib/supabase.ts`                   | Auth, accès SQL/RPC, Storage signé, Realtime et resynchronisation                     |
+| `src/lib/demo.ts`                       | Fixtures fictives, persistance locale et échanges entre onglets                       |
+| `src/lib/images.ts`                     | Validation, redimensionnement et compression des images                               |
+| `supabase/migrations/`                  | Schéma, contraintes, index, transactions, RLS, buckets et publication                 |
+| `supabase/functions/`                   | Échange sécurisé des codes, administration et upload anonyme sans propriétaire joueur |
+| `scripts/seed-backend.mjs`              | Création du premier MJ et fixtures de développement facultatives                      |
+| `scripts/test-db.mjs`                   | Exécution locale des tests de politiques PostgreSQL avec PGlite                       |
+| `scripts/test-backend.mjs`              | Tests d'intégration sur un véritable projet Supabase                                  |
+| `.github/workflows/pages.yml`           | Vérification, compilation et publication GitHub Pages                                 |
 
-La base sépare `games`, `game_masters`, `participants`, `characters`, `character_relations`, `character_secrets`, `character_objectives`, `conversations`, `conversation_members`, `messages`, `message_attachments` et `message_reads`. Les identités sont dans Supabase Auth ; les empreintes des codes, les autorisations de session et les compteurs de tentatives restent dans un schéma privé non exposé.
+La base sépare `games`, `game_masters`, `participants`, `characters`, `character_relations`, `character_secrets`, `character_objectives`, `conversations`, `conversation_members`, `messages`, `message_attachments` et `message_reads`. Les identités sont dans Supabase Auth. Les empreintes des codes, autorisations de session, compteurs de tentatives, correspondances auteur/message et réservations d'upload anonyme restent dans le schéma privé `app_private`, non exposé.
 
-Un participant est lié à une identité Auth et à une partie. Les clés étrangères composées interdisent les affectations entre parties. Le propriétaire MJ est provisionné côté serveur. Les messages dérivent l'identité et le vrai prénom de l'expéditeur côté SQL. Les fonctions de sauvegarde sont transactionnelles ; un client ne peut pas fabriquer un autre expéditeur ou une nouvelle conversation privée.
+Un participant est lié à une identité Auth et à une partie. Les clés étrangères composées interdisent les affectations entre parties. Le propriétaire MJ est provisionné côté serveur. Les messages ordinaires dérivent l'identité et le vrai prénom de l'expéditeur côté SQL. Un message anonyme porte réellement `sender_id=NULL` et `sender_name='Anonyme'` dans les données publiques et Realtime. `own_message_ids` indique uniquement quels messages appartiennent à la session courante, pour les bulles sortantes, les réessais et les non-lus. Les fonctions de sauvegarde sont transactionnelles ; un client ne peut pas fabriquer un autre expéditeur ou une nouvelle conversation privée.
+
+L'anonymat est assuré dans l'application, ses API utilisateur et ses événements Realtime, y compris pour le compte MJ. Ce n'est pas un dispositif d'anonymat vis-à-vis de l'opérateur du projet Supabase : un accès administrateur direct à la base peut lire la correspondance privée des auteurs. Les images et le texte peuvent aussi contenir des informations que leur auteur choisit de révéler.
 
 Les codes personnels contiennent 10 caractères aléatoires, choisis parmi 32 lettres majuscules et chiffres sans `0`, `O`, `1` ni `I` (50 bits d'entropie). Ils sont vérifiés côté serveur avec limitation des tentatives, puis échangés contre une vraie session Supabase, persistée et renouvelée. Les anciens codes longs restent acceptés ; les nouveaux codes et les régénérations utilisent le format court. Le mot de passe interne de l'identité Auth est distinct et n'est jamais demandé au joueur. Une autorisation liée au `session_id` signé et à la génération du code empêche les anciennes sessions de retrouver leurs droits après une régénération. La suppression des données déjà téléchargées, captures ou copies sur le téléphone d'un joueur n'est pas possible. Les URL d'images déjà signées expirent après cinq minutes.
 
@@ -86,12 +89,14 @@ Le frontend est statique, sans serveur applicatif à maintenir. Les appels Supab
 ## Organiser une partie
 
 1. Se connecter avec le compte MJ, puis créer une partie.
-2. Créer les personnages, remplir les champs et téléverser les portraits. Vérifier l'aperçu.
+2. Créer les personnages, remplir les champs et téléverser les portraits. Cocher **Membre de la presse** dans l'éditeur pour les personnages destinataires des informations Presse. Vérifier l'aperçu.
 3. Ajouter chaque participant avec son vrai prénom et lui attribuer une fiche.
 4. Copier son code personnel immédiatement après génération et le lui transmettre en privé. Le code original n'est pas récupérable ensuite ; le régénérer si nécessaire.
 5. Le participant ouvre le site et colle son code. Il ne fournit ni nom, ni adresse email, ni mot de passe.
-6. Utiliser la messagerie MJ pour le groupe et les conversations individuelles. Les changements de fiches se propagent sans redéploiement.
+6. Utiliser la messagerie MJ pour le groupe et les conversations individuelles. Les joueurs peuvent choisir un envoi anonyme dans le groupe. Dans **La presse**, les autres joueurs envoient des informations anonymes ; les personnages de presse les consultent sans répondre. Le MJ ne voit pas cette boîte.
 7. Révoquer un accès si nécessaire. Régénérer un code invalide toutes les autorisations de session antérieures. Retirer un participant supprime aussi sa conversation privée et désactive son identité Auth ; celle-ci est conservée pour préserver la propriété de ses anciennes images de groupe.
+
+Le droit de lire la Presse suit l'affectation actuelle à une fiche cochée **Membre de la presse**, avec une session active. Modifier la case ou l'affectation modifie les droits en base sans redéploiement. Chaque destinataire Presse dispose de son propre état de lecture. Les nouvelles parties possèdent une boîte Presse même si aucun personnage n'a encore ce rôle.
 
 ## Déployer sur GitHub Pages
 
@@ -115,15 +120,15 @@ npm run test:e2e
 npm run build
 ```
 
-Les tests navigateur couvrent les parcours joueur et MJ, l'affichage sur téléphone, les échanges de démonstration entre onglets, les non-lus, le partage d'image et l'édition. `test:db` exécute la migration et les contrôles RLS sur un véritable moteur PostgreSQL embarqué, avec des tables Auth/Storage de test ; il ne remplace pas les services Supabase.
+Les tests navigateur couvrent les parcours joueur et MJ, l'affichage sur téléphone, les échanges de démonstration entre onglets, les non-lus, le partage d'image, l'édition, l'envoi anonyme et la boîte Presse. `test:db` exécute toutes les migrations et les contrôles RLS sur un véritable moteur PostgreSQL embarqué, avec des tables Auth/Storage de test ; il ne remplace pas les services Supabase.
 
-Sur un projet Supabase de test, après déploiement des fonctions et configuration de `.env.backend-test`, exécuter `npm run test:backend`. Ce test utilise deux sessions joueur et une session MJ, vérifie Auth, renouvellement, Realtime, accès interdits, images privées et révocation, puis nettoie ses données temporaires. Ces assertions ont réussi sur le projet de développement le 6 décembre 2026. Le test et le frontend attendent que l'abonnement PostgreSQL soit prêt avant de considérer Realtime comme connecté.
+Sur un projet Supabase de test, après application des deux migrations, déploiement des trois fonctions et configuration de `.env.backend-test`, exécuter `npm run test:backend`. Le scénario vérifie Auth, renouvellement, Realtime, accès interdits, images privées, révocation, anonymat des données reçues et droits de la Presse, puis nettoie ses données temporaires. Le rapport de validation précise quelle version a été exécutée. Le test et le frontend attendent que l'abonnement PostgreSQL soit prêt avant de considérer Realtime comme connecté.
 
-Avant la soirée, vérifier sur deux navigateurs et deux téléphones : authentification par code, fermeture/réouverture, fiche correcte, absence d'accès aux autres fiches ou discussions, messages groupe/privés, non-lus, images, modification d'une fiche par le MJ, coupure réseau puis reprise, révocation et nouveau code. Tester également une tentative directe d'accès API à une autre fiche avec le JWT d'un joueur.
+Avant la soirée, vérifier sur deux navigateurs et deux téléphones : authentification par code, fermeture/réouverture, fiche correcte, absence d'accès aux autres fiches ou discussions, messages groupe/privés, non-lus, images, modification d'une fiche par le MJ, coupure réseau puis reprise, révocation et nouveau code. Tester aussi un envoi anonyme avec image, la réception par les deux personnages Presse, l'absence de réponse dans leur boîte et l'absence d'accès du MJ. Vérifier les règles avec des requêtes API directes, pas seulement avec la navigation.
 
 ## Limites d'exploitation
 
-- Publication GitHub Pages et essais sur appareils réels restant à vérifier ; le backend de développement a passé les contrôles d'intégration.
+- Publication GitHub Pages et essais sur appareils réels restant à vérifier ; consulter le rapport pour l'état des contrôles d'intégration de la version courante.
 - La démo locale est limitée au stockage du navigateur et n'offre aucune garantie de confidentialité.
 - Les messages en échec restent disponibles pour réessai tant que la conversation reste ouverte ; une boîte d'envoi durable hors ligne n'est pas implémentée.
 - Les portraits remplacés et les fichiers uploadés avant un échec peuvent rester dans Storage. Nettoyer les objets non référencés après l'événement ; aucune suppression automatique d'archive n'est prévue.

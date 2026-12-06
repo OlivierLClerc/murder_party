@@ -102,6 +102,7 @@ export function createSupabaseRepository(url: string, key: string): Repository {
       age: r.age,
       portrait: await portraitUrl(r.portrait || ''),
       accent: r.accent,
+      isPress: Boolean(r.is_press),
       context: r.context,
       dayOf: r.day_of,
       relations: (r.character_relations || [])
@@ -127,12 +128,14 @@ export function createSupabaseRepository(url: string, key: string): Repository {
       url: await signedUrl('attachments', r.path),
     };
   }
-  async function messageFrom(r: Row): Promise<Message> {
+  async function messageFrom(r: Row, isOwn = false): Promise<Message> {
     return {
       id: r.id,
       conversationId: r.conversation_id,
       senderId: r.sender_id || '',
       senderName: r.sender_name,
+      isAnonymous: Boolean(r.is_anonymous),
+      isOwn,
       body: r.body,
       createdAt: r.created_at,
       attachments: await Promise.all((r.message_attachments || []).map(attachmentFrom)),
@@ -181,7 +184,7 @@ export function createSupabaseRepository(url: string, key: string): Repository {
     }
     return { userId: data.user.id, role: 'player', firstName: participant.first_name };
   }
-  async function callFunction(name: string, body: Row): Promise<Row> {
+  async function callFunction(name: string, body: Row | FormData): Promise<Row> {
     const { data, error } = await client.functions.invoke(name, { body });
     if (error) {
       let detail = '';
@@ -279,7 +282,11 @@ export function createSupabaseRepository(url: string, key: string): Repository {
           : query.lt('created_at', cursor.createdAt);
       }
       const rows = value(await query) || [];
-      return Promise.all(rows.reverse().map(messageFrom));
+      const owned: Row[] = rows.length
+        ? value(await client.rpc('own_message_ids', { p_ids: rows.map((row) => row.id) })) || []
+        : [];
+      const ownIds = new Set(owned.map((row) => row.id));
+      return Promise.all(rows.reverse().map((row) => messageFrom(row, ownIds.has(row.id))));
     },
     async refreshMessageImages(messages) {
       return Promise.all(
@@ -294,7 +301,7 @@ export function createSupabaseRepository(url: string, key: string): Repository {
         })),
       );
     },
-    async sendMessage(conversationId, body, file, id = crypto.randomUUID()) {
+    async sendMessage(conversationId, body, file, id = crypto.randomUUID(), options = {}) {
       if (!body.trim() && !file) throw new Error('Écrivez un message ou choisissez une image.');
       if (body.length > 10000) throw new Error('Le message est limité à 10 000 caractères.');
       const { data: sessionData, error: sessionError } = await client.auth.getSession();
@@ -309,32 +316,42 @@ export function createSupabaseRepository(url: string, key: string): Repository {
           .maybeSingle(),
       );
       if (existing) {
-        if (existing.conversation_id !== conversationId || existing.sender_id !== session.user.id)
+        const owned: Row[] = value(await client.rpc('own_message_ids', { p_ids: [id] })) || [];
+        if (existing.conversation_id !== conversationId || !owned.some((row) => row.id === id))
           throw new Error('Identifiant de message déjà utilisé.');
         return;
       }
       let attachment: Row | null = null;
       if (file) {
         const compressed = await compressImage(file);
-        const path = `${conversationId}/${session.user.id}/${id}.jpg`;
-        const { error } = await client.storage.from('attachments').upload(path, compressed, {
-          contentType: compressed.type,
-          upsert: false,
-          cacheControl: '300',
-        });
-        if (
-          error &&
-          !/already exists|duplicate/i.test(error.message) &&
-          String((error as { statusCode?: string }).statusCode) !== '409'
-        )
-          throw new Error('L’envoi de l’image a échoué. Réessayez.');
-        attachment = {
-          id,
-          path,
-          name: compressed.name,
-          mime_type: compressed.type,
-          size: compressed.size,
-        };
+        if (options.anonymous) {
+          const form = new FormData();
+          form.append('messageId', id);
+          form.append('conversationId', conversationId);
+          form.append('file', compressed, 'image.jpg');
+          const uploaded = await callFunction('upload-anonymous-image', form);
+          attachment = { id, ...uploaded };
+        } else {
+          const path = `${conversationId}/${session.user.id}/${id}.jpg`;
+          const { error } = await client.storage.from('attachments').upload(path, compressed, {
+            contentType: compressed.type,
+            upsert: false,
+            cacheControl: '300',
+          });
+          if (
+            error &&
+            !/already exists|duplicate/i.test(error.message) &&
+            String((error as { statusCode?: string }).statusCode) !== '409'
+          )
+            throw new Error('L’envoi de l’image a échoué. Réessayez.');
+          attachment = {
+            id,
+            path,
+            name: compressed.name,
+            mime_type: compressed.type,
+            size: compressed.size,
+          };
+        }
       }
       value(
         await client.rpc('send_message', {
@@ -342,6 +359,7 @@ export function createSupabaseRepository(url: string, key: string): Repository {
           p_conversation_id: conversationId,
           p_body: body.trim(),
           p_attachment: attachment,
+          p_anonymous: Boolean(options.anonymous),
         }),
       );
     },
