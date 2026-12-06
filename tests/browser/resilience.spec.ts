@@ -135,8 +135,9 @@ test('revoking a participant in another demo tab clears the cached confidential 
   const gm = await context.newPage();
   await enterGM(gm);
   const camille = gm
-    .locator('.participant-row')
-    .filter({ has: gm.getByText('Camille', { exact: true }) });
+    .locator('.character-tile')
+    .filter({ has: gm.getByRole('heading', { name: 'SEO YUN', exact: true }) });
+  await camille.getByRole('button', { name: 'Gérer l’accès', exact: true }).click();
   await camille.getByRole('button', { name: 'Révoquer', exact: true }).click();
   await expect(camille).toContainText('Accès révoqué');
   await expect(page.getByRole('button', { name: 'Découvrir mon personnage' })).toBeVisible();

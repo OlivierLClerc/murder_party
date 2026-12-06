@@ -153,7 +153,7 @@ test('a late update from the previous game cannot cancel an in-flight game selec
   await expect(page.getByLabel('Partie en cours')).not.toHaveValue(firstGame);
   const secondGame = await page.getByLabel('Partie en cours').inputValue();
   await page.getByLabel('Partie en cours').selectOption(firstGame);
-  await expect(page.locator('.participant-row')).toHaveCount(11);
+  await expect(page.locator('.character-tile')).toHaveCount(11);
 
   await page.evaluate(async (targetGame) => {
     const path = '/src/lib/repository.ts';
@@ -193,7 +193,7 @@ test('a late update from the previous game cannot cancel an in-flight game selec
       globalThis as typeof globalThis & { __gameSelectionRace: { release: () => void } }
     ).__gameSelectionRace.release();
   }, firstGame);
-  await expect(page.getByRole('heading', { name: 'Aucun participant', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Aucun personnage', exact: true })).toBeVisible();
   await expect(page.getByLabel('Partie en cours')).toHaveValue(secondGame);
   await expect(page.getByLabel('Partie en cours').locator('option:checked')).toHaveText(
     'Partie à chargement différé',

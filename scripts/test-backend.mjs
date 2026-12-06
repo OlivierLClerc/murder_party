@@ -30,6 +30,27 @@ const first = (value) => (Array.isArray(value) ? value[0] : value);
 const empty = (result) => {
   if (!result.error) assert.equal(result.data.length, 0);
 };
+async function assertEmbeddedAttachment(client, messageId, hasAttachment) {
+  // Match the production repository's exact embedding, not a separate table
+  // lookup. UNIQUE(message_id) makes this PostgREST relationship one-to-one.
+  const row = ok(
+    await client.from('messages').select('*, message_attachments(*)').eq('id', messageId).single(),
+  );
+  const attachment = row.message_attachments;
+  if (!hasAttachment) {
+    assert.ok(attachment === null, 'A text message embeds a null attachment');
+    return;
+  }
+  assert.ok(
+    attachment !== null && typeof attachment === 'object' && !Array.isArray(attachment),
+    'An image message embeds one attachment object rather than an array',
+  );
+  assert.ok(attachment.message_id === messageId, 'The embedded attachment belongs to its message');
+  assert.ok(
+    typeof attachment.path === 'string',
+    'The embedded attachment contains its Storage path',
+  );
+}
 const character = (gameId, name) => ({
   id: randomUUID(),
   gameId,
@@ -240,6 +261,16 @@ try {
   );
   assert.equal(ok(await alice.from('characters').select('*')).length, 1);
   assert.equal(ok(await bob.from('characters').select('*'))[0].id, b.id);
+  const embeddedCharacter = ok(
+    await alice
+      .from('characters')
+      .select('*, character_relations(*), character_secrets(*), character_objectives(*)')
+      .eq('id', a.id)
+      .single(),
+  );
+  for (const field of ['character_relations', 'character_secrets', 'character_objectives']) {
+    assert.ok(Array.isArray(embeddedCharacter[field]), `${field} remains a one-to-many array`);
+  }
   for (const id of [b.id, other.id]) empty(await alice.from('characters').select('*').eq('id', id));
   empty(await anonymous.from('characters').select('*'));
   empty(await alice.from('character_secrets').select('*').eq('character_id', b.id));
@@ -291,6 +322,7 @@ try {
   );
   assert.equal(ok(await bob.from('messages').select('*').eq('id', messageId)).length, 1);
   const received = ok(await bob.from('messages').select('*').eq('id', messageId).single());
+  await assertEmbeddedAttachment(bob, messageId, false);
   assert.equal(
     ok(await bob.rpc('conversation_summaries', { p_game_id: game.id })).find(
       (c) => c.id === group.id,
@@ -384,6 +416,7 @@ try {
   const anonymousImageRow = ok(
     await bob.from('message_attachments').select('*').eq('message_id', anonymousImageId).single(),
   );
+  await assertEmbeddedAttachment(bob, anonymousImageId, true);
   assert.equal(anonymousImageRow.name, 'image.jpg');
   assert.ok(!JSON.stringify(anonymousImageRow).includes(pa.participant.user_id));
   const imageInfo = ok(await bob.storage.from('attachments').info(anonymousAttachment.path));
@@ -641,7 +674,9 @@ try {
   assert.ok(
     ok(await bob.storage.from('attachments').createSignedUrl(pressAttachment.path, 60)).signedUrl,
   );
+  await assertEmbeddedAttachment(bob, pressImageId, true);
   for (const client of [charlie, gm]) {
+    empty(await client.from('messages').select('*, message_attachments(*)').eq('id', pressImageId));
     empty(await client.from('message_attachments').select('*').eq('message_id', pressImageId));
     assert.ok((await client.storage.from('attachments').info(pressAttachment.path)).error);
     assert.ok(
@@ -729,6 +764,7 @@ try {
     }),
   );
   assert.ok(ok(await gm.storage.from('attachments').createSignedUrl(path, 60)).signedUrl);
+  await assertEmbeddedAttachment(gm, imageId, true);
   assert.ok((await bob.storage.from('attachments').createSignedUrl(path, 60)).error);
   const persisted = make();
   ok(await persisted.auth.setSession(ok(await alice.auth.getSession()).session));

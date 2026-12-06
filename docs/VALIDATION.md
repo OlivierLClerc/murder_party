@@ -5,13 +5,13 @@ Le projet a été vérifié localement sous Windows, Node.js 24 et Chromium, pui
 | Vérification                                                     | Résultat                                                                                                                        |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | TypeScript et Svelte                                             | Aucun défaut ni avertissement                                                                                                   |
-| Tests unitaires, configuration, codes, reprise du seed et Presse | 47 tests réussis dans 7 fichiers                                                                                                |
+| Tests unitaires, configuration, codes, reprise du seed et Presse | 55 tests réussis dans 8 fichiers                                                                                                |
 | Auth, Realtime et Storage réels                                  | Assertions réussies, dont images anonymes, réessais, Presse, changements de rôle et révocation                                  |
 | Initialisation Supabase                                          | 11 personnages, 11 participants actifs avec fiche attribuée, dont PRESS 01 / PRESS 02, 13 conversations et 11 codes sauvegardés |
 | Extension du seed de neuf à onze participants                    | Deux personnages Presse ajoutés ; les neuf codes originaux sont vérifiés inchangés                                              |
 | Nettoyage des tests distants                                     | Aucune partie TEST restante après le scénario                                                                                   |
 | PostgreSQL embarqué / politiques RLS                             | 185 assertions réussies                                                                                                         |
-| Parcours navigateur Chromium                                     | 17 scénarios réussis                                                                                                            |
+| Parcours navigateur Chromium                                     | 18 scénarios réussis                                                                                                            |
 | Fonctions Edge en TypeScript strict                              | Vérification réussie                                                                                                            |
 | Compilation Vite de production                                   | Réussie                                                                                                                         |
 | Chargement sous `/murder_party/`                                 | Ressources locales HTTP 200, aucune erreur JavaScript                                                                           |
@@ -26,7 +26,7 @@ Le projet a été vérifié localement sous Windows, Node.js 24 et Chromium, pui
 2. Deux onglets de démonstration : messages, non-lus, aperçu d'image, agrandissement et historique rechargé.
 3. Création, renommage et sélection de parties avec listes de participants séparées.
 4. Édition de personnage : paragraphes et formatage, portrait, ajout/retrait/réordonnancement des sections, aperçu et sauvegarde.
-5. Participants : affectation, création et copie de code, régénération, révocation, renommage et retrait.
+5. Accès depuis les cartes des personnages : affectation, réaffectation d'un joueur existant sans personnage, création et copie de code, régénération, révocation, renommage et retrait. Aucun onglet Participants séparé.
 6. Administration et éditeur sans débordement horizontal sur téléphone, tablette et bureau.
 7. Échec de persistance simulé : état d'erreur, réessai, une seule copie du message après rechargement.
 8. Markdown malveillant : scripts, gestionnaires d'événements et images HTML retirés ; aucune requête indésirable.
@@ -39,6 +39,7 @@ Le projet a été vérifié localement sous Windows, Node.js 24 et Chromium, pui
 15. Un ancien brouillon ne remplace pas les règles publiées depuis un autre onglet ; le texte saisi reste disponible après le conflit.
 16. La même protection fonctionne avec une notification différée : la comparaison atomique de la version de référence bloque l'écrasement.
 17. Une mise à jour de l'ancienne partie pendant le chargement d'une nouvelle ne rétablit pas l'ancienne sélection.
+18. Depuis une carte personnage, une création d'accès lente bloque les doubles soumissions. Le code retourné reste affiché même si le rafraîchissement échoue ; le joueur n'est créé qu'une fois.
 
 Ces échanges entre onglets utilisent la démonstration locale. Playwright démarre un serveur de démonstration dédié sur le port 5175 et utilise un seul worker ; les parcours ne dépendent pas du serveur de développement connecté à Supabase. Ils vérifient les interfaces et ne sont pas présentés comme une validation de Supabase Realtime.
 
@@ -60,7 +61,9 @@ La garantie d'anonymat porte sur l'application, les API utilisateur et Realtime,
 
 La migration des règles a aussi été testée directement : propriétaires distincts, joueurs ordinaires et Presse, comptes anonymes ou révoqués, validation des données, écriture SQL directe et conservation des autres colonnes de la partie. Le scénario réel vérifie les événements UPDATE de `games` pour les membres autorisés et deux sauvegardes concurrentes depuis la même version : une seule réussit, l'autre reçoit un conflit sans écrasement. Les parties temporaires sont nettoyées. La partie de démonstration existante conserve onze participants et reçoit les trois rubriques vides attendues.
 
-La compilation de production configurée a été servie sous `/murder_party/`. Le logo charge sans erreur, le titre est orange avec une apostrophe verte, les formulaires joueur et MJ sont présents et aucun module de stockage de démonstration ni identifiant serveur privé n'est inclus dans le bundle.
+La compilation de production configurée a été servie sous `/murder_party/`. Le logo est affiché seul au-dessus des formulaires joueur et MJ, sans titre supplémentaire. Aucun module de stockage de démonstration ni identifiant serveur privé n'est inclus dans le bundle.
+
+Le défaut `(message_attachments || []).map is not a function` a été reproduit par son contrat PostgREST objet/null, puis corrigé dans l'adaptateur. Huit tests utilisent le véritable SDK et le dépôt Supabase avec des réponses HTTP interceptées : objet, absence, tableau compatible, signature des URL, auteurs et erreurs. Un parcours du frontend de production connecté à Supabase a ensuite envoyé une image dans une partie temporaire, chargé son URL signée, ouvert la vue agrandie puis retrouvé l'image après rechargement. L'image et la partie de test ont été supprimées à la fin ; les conversations existantes ne sont pas modifiées.
 
 ## À vérifier avant une soirée
 

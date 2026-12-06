@@ -8,7 +8,7 @@
   class="brand-logo"
   class:login={kind === 'login'}
   src={logo}
-  alt={kind === 'login' ? '' : "Pumpkin'Pop"}
+  alt="Pumpkin'Pop"
   width="1774"
   height="887"
   decoding="async"
@@ -24,8 +24,8 @@
   }
 
   .brand-logo.login {
-    width: 120px;
-    margin: 22px auto 0;
+    width: 220px;
+    margin: 0 auto;
   }
 
   @media (max-width: 680px) {

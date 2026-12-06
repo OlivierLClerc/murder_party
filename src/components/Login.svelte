@@ -40,7 +40,6 @@
   <main class="login-main">
     <div class="login-content">
       <header class="login-header">
-        <h1><a href={import.meta.env.BASE_URL}>Pumpkin<span>'</span>Pop</a></h1>
         <BrandLogo kind="login" />
       </header>
 
@@ -160,24 +159,6 @@
 
   .login-header {
     margin-bottom: 56px;
-  }
-
-  h1 {
-    margin: 0;
-    color: #e8812e;
-    font-size: clamp(2.4rem, 8vw, 3.1rem);
-    font-weight: 650;
-    line-height: 1.15;
-    letter-spacing: -0.065em;
-  }
-
-  h1 a {
-    color: inherit;
-    text-decoration: none;
-  }
-
-  h1 span {
-    color: #185d27;
   }
 
   form {
@@ -343,8 +324,7 @@
     text-decoration: underline;
   }
 
-  button:focus-visible,
-  h1 a:focus-visible {
+  button:focus-visible {
     outline: 2px solid var(--accent, #e8812e);
     outline-offset: 5px;
   }

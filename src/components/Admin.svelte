@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import type { Character, Participant, Repository, Snapshot } from '../lib/types';
   import CharacterEditor from './CharacterEditor.svelte';
+  import ParticipantAccess from './ParticipantAccess.svelte';
   import { DEFAULT_ACCENT, displayAccent } from '../lib/characters';
 
   let {
@@ -17,17 +19,28 @@
     onOpenConversation: (id: string) => void;
   } = $props();
 
-  let section = $state<'participants' | 'characters' | 'inbox'>('participants');
+  let section = $state<'characters' | 'inbox'>('characters');
   let busy = $state('');
   let error = $state('');
   let notice = $state('');
   let editingCharacter = $state<Character | null>(null);
-  let participantForm = $state<{ id?: string; firstName: string; characterId: string }>();
+  let accessTarget = $state<{ characterId?: string; participantId?: string }>();
   let gameForm = $state<'create' | 'rename' | null>(null);
   let gameName = $state('');
   let confirmation = $state('');
   let revealedCode = $state<{ participant: string; code: string } | null>(null);
+  let codePanel = $state<HTMLElement>();
   let copied = $state(false);
+  $effect(() => {
+    if (revealedCode) void tick().then(() => codePanel?.scrollIntoView({ block: 'center' }));
+  });
+  const unassignedParticipants = $derived(
+    snapshot.participants.filter(
+      (person) =>
+        !person.characterId ||
+        !snapshot.characters.some((character) => character.id === person.characterId),
+    ),
+  );
   const inbox = $derived(
     [...snapshot.conversations].sort(
       (a, b) =>
@@ -57,7 +70,7 @@
   function selectGame(id: string) {
     if (busy) return;
     editingCharacter = null;
-    participantForm = undefined;
+    accessTarget = undefined;
     gameForm = null;
     revealedCode = null;
     confirmation = '';
@@ -66,18 +79,16 @@
     onSelectGame(id);
   }
 
-  function editParticipant(participant?: Participant) {
-    participantForm = {
-      id: participant?.id,
-      firstName: participant?.firstName || '',
-      characterId: participant?.characterId || '',
-    };
+  function openAccess(character?: Character, participant?: Participant) {
+    if (busy) return;
+    accessTarget = { characterId: character?.id, participantId: participant?.id };
     revealedCode = null;
     error = '';
   }
 
   function newCharacter() {
-    if (!snapshot.game) return;
+    if (!snapshot.game || busy) return;
+    accessTarget = undefined;
     editingCharacter = {
       id: crypto.randomUUID(),
       gameId: snapshot.game.id,
@@ -105,7 +116,7 @@
         const game = await repository.createGame(name);
         gameForm = null;
         await onRefresh();
-        participantForm = undefined;
+        accessTarget = undefined;
         revealedCode = null;
         confirmation = '';
         onSelectGame(game.id);
@@ -118,11 +129,9 @@
     });
   }
 
-  async function submitParticipant(event: SubmitEvent) {
-    event.preventDefault();
-    if (!snapshot.game || !participantForm) return;
+  async function saveAccess(form: { id?: string; firstName: string; characterId: string | null }) {
+    if (!snapshot.game || busy) return;
     const gameId = snapshot.game.id;
-    const form = { ...participantForm };
     await run('participant', async () => {
       const firstName = form.firstName.trim();
       if (!firstName) throw new Error('Saisissez le prénom du participant.');
@@ -131,13 +140,24 @@
         firstName,
         characterId: form.characterId || null,
       });
-      participantForm = undefined;
-      await onRefresh();
-      notice = form.id ? 'Participant mis à jour.' : 'Participant ajouté.';
+      accessTarget = undefined;
       if (result.code) {
         revealedCode = { participant: firstName, code: result.code };
         copied = false;
       }
+      await onRefresh();
+      notice = form.id ? 'Participant mis à jour.' : 'Participant ajouté.';
+    });
+  }
+
+  async function removeAccess(participant: Participant) {
+    await run(`remove-${participant.id}`, async () => {
+      await repository.removeParticipant(participant.id);
+      accessTarget = undefined;
+      revealedCode = null;
+      copied = false;
+      await onRefresh();
+      notice = 'Le joueur a été retiré.';
     });
   }
 
@@ -180,7 +200,6 @@
     <div>
       <p class="eyebrow">Espace maître du jeu</p>
       <h1>Administration</h1>
-      <p class="header-description">Vos participants, leurs personnages, une soirée à préparer.</p>
     </div>
     <div class="game-controls">
       {#if snapshot.games.length}
@@ -248,7 +267,7 @@
   {#if error}<p class="error feedback" role="alert">{error}</p>{/if}
   {#if notice}<p class="notice feedback" role="status">{notice}</p>{/if}
   {#if revealedCode}
-    <aside class="code-panel" aria-label="Code d’accès personnel">
+    <aside class="code-panel" aria-label="Code d’accès personnel" bind:this={codePanel}>
       <div>
         <strong>Code personnel de {revealedCode.participant}</strong>
         <p>Copiez ce code maintenant. Il ne sera plus consultable après fermeture.</p>
@@ -285,158 +304,23 @@
     <nav class="admin-nav" aria-label="Administration de la partie">
       <button
         type="button"
-        class:active={section === 'participants'}
-        onclick={() => (section = 'participants')}
-      >
-        Participants <span>{snapshot.participants.length}</span>
-      </button>
-      <button
-        type="button"
+        disabled={!!busy}
         class:active={section === 'characters'}
         onclick={() => (section = 'characters')}
       >
         Personnages <span>{snapshot.characters.length}</span>
       </button>
-      <button type="button" class:active={section === 'inbox'} onclick={() => (section = 'inbox')}>
+      <button
+        type="button"
+        disabled={!!busy}
+        class:active={section === 'inbox'}
+        onclick={() => (section = 'inbox')}
+      >
         Messagerie {#if unreadTotal}<span class="unread-total">{unreadTotal}</span>{/if}
       </button>
     </nav>
 
-    {#if section === 'participants'}
-      <section aria-labelledby="participants-heading">
-        <div class="section-title">
-          <div>
-            <h2 id="participants-heading">Les participants</h2>
-            <p>Leur vrai prénom apparaîtra dans les conversations.</p>
-          </div>
-          <button class="primary" type="button" disabled={!!busy} onclick={() => editParticipant()}>
-            Ajouter un participant
-          </button>
-        </div>
-        {#if participantForm}
-          <form class="inline-form participant-form" onsubmit={submitParticipant}>
-            <label class="field">
-              Prénom réel<input
-                required
-                maxlength="80"
-                bind:value={participantForm.firstName}
-                placeholder="Prénom"
-              />
-            </label>
-            <label class="field">
-              Personnage<select bind:value={participantForm.characterId}>
-                <option value="">À attribuer</option>{#each snapshot.characters as character}<option
-                    value={character.id}
-                    disabled={snapshot.participants.some(
-                      (person) =>
-                        person.characterId === character.id && person.id !== participantForm?.id,
-                    )}
-                  >
-                    {character.name}
-                  </option>{/each}
-              </select>
-            </label>
-            <div class="form-actions">
-              <button
-                type="button"
-                class="secondary"
-                disabled={!!busy}
-                onclick={() => (participantForm = undefined)}
-              >
-                Annuler
-              </button><button class="primary" disabled={!!busy}>
-                {busy === 'participant'
-                  ? 'Enregistrement…'
-                  : participantForm.id
-                    ? 'Enregistrer'
-                    : 'Ajouter et générer un code'}
-              </button>
-            </div>
-          </form>
-        {/if}
-        {#if snapshot.participants.length}
-          <div class="participants-table">
-            <div class="table-head">
-              <span>Participant</span><span>Personnage attribué</span><span>Accès & gestion</span>
-            </div>
-            {#each snapshot.participants as participant (participant.id)}
-              {@const character = snapshot.characters.find(
-                (item) => item.id === participant.characterId,
-              )}
-              <div class="participant-row">
-                <div class="participant-name">
-                  <span class="initial">{participant.firstName.slice(0, 1).toUpperCase()}</span>
-                  <div>
-                    <strong>{participant.firstName}</strong>{#if !participant.active}<span
-                        class="revoked"
-                      >
-                        Accès révoqué
-                      </span>{/if}
-                  </div>
-                </div>
-                <div class="assigned-character">{character?.name || 'À attribuer'}</div>
-                <div class="row-actions">
-                  <button
-                    type="button"
-                    disabled={!!busy}
-                    onclick={() => editParticipant(participant)}
-                  >
-                    Modifier
-                  </button><button
-                    type="button"
-                    disabled={!!busy}
-                    onclick={() => changeCode(participant, 'regenerate')}
-                  >
-                    {busy === `regenerate-${participant.id}` ? 'Génération…' : 'Nouveau code'}
-                  </button>{#if participant.active}<button
-                      type="button"
-                      disabled={!!busy}
-                      onclick={() => changeCode(participant, 'revoke')}
-                    >
-                      Révoquer
-                    </button>{/if}<button
-                    type="button"
-                    class="danger-text"
-                    disabled={!!busy}
-                    onclick={() => (confirmation = `participant-${participant.id}`)}
-                  >
-                    Retirer
-                  </button>
-                </div>
-                {#if confirmation === `participant-${participant.id}`}<div
-                    class="delete-confirmation"
-                  >
-                    <span>
-                      Retirer {participant.firstName} de cette partie et supprimer son accès ?
-                    </span>
-                    <div>
-                      <button type="button" disabled={!!busy} onclick={() => (confirmation = '')}>
-                        Annuler
-                      </button><button
-                        type="button"
-                        class="danger-text"
-                        disabled={!!busy}
-                        onclick={() =>
-                          run(`remove-${participant.id}`, async () => {
-                            await repository.removeParticipant(participant.id);
-                            confirmation = '';
-                            await onRefresh();
-                            notice = 'Le participant a été retiré.';
-                          })}
-                      >
-                        Confirmer le retrait
-                      </button>
-                    </div>
-                  </div>{/if}
-              </div>
-            {/each}
-          </div>
-        {:else}<div class="empty-state">
-            <h3>Aucun participant</h3>
-            <p>Ajoutez votre premier participant et attribuez-lui un personnage.</p>
-          </div>{/if}
-      </section>
-    {:else if section === 'characters'}
+    {#if section === 'characters'}
       <section aria-labelledby="characters-heading">
         <div class="section-title">
           <div>
@@ -450,10 +334,17 @@
         {#if snapshot.characters.length}
           <div class="character-grid">
             {#each snapshot.characters as character (character.id)}
-              <article class="character-tile">
+              {@const participant = snapshot.participants.find(
+                (person) => person.characterId === character.id,
+              )}
+              <article
+                class="character-tile"
+                class:access-open={accessTarget?.characterId === character.id}
+              >
                 <button
                   class="character-open"
                   type="button"
+                  disabled={!!busy}
                   onclick={() => (editingCharacter = character)}
                   aria-label={`Modifier ${character.name}`}
                 >
@@ -467,12 +358,18 @@
                   <h3>{character.name}</h3>
                   {#if character.isPress}<span class="press-badge">Presse</span>{/if}
                   <p>
-                    {snapshot.participants.find((person) => person.characterId === character.id)
-                      ?.firstName || 'Non attribué'}
+                    {participant?.firstName || 'Non attribué'}
+                    {#if participant && !participant.active}<span class="revoked">
+                        Accès révoqué
+                      </span>{/if}
                   </p>
                 </button>
                 <div class="character-actions">
-                  <button type="button" onclick={() => (editingCharacter = character)}>
+                  <button
+                    type="button"
+                    disabled={!!busy}
+                    onclick={() => (editingCharacter = character)}
+                  >
                     Modifier la fiche
                   </button><button
                     type="button"
@@ -483,6 +380,33 @@
                     Supprimer
                   </button>
                 </div>
+                <button
+                  type="button"
+                  class="access-toggle"
+                  disabled={!!busy}
+                  aria-expanded={accessTarget?.characterId === character.id}
+                  onclick={() => {
+                    if (accessTarget?.characterId === character.id) accessTarget = undefined;
+                    else openAccess(character, participant);
+                  }}
+                >
+                  {participant ? 'Gérer l’accès' : 'Attribuer un joueur'}
+                </button>
+                {#if accessTarget?.characterId === character.id}
+                  {#key `${character.id}:${participant?.id || ''}`}
+                    <ParticipantAccess
+                      {participant}
+                      {character}
+                      participants={snapshot.participants}
+                      characters={snapshot.characters}
+                      busy={!!busy}
+                      onSave={saveAccess}
+                      onCode={changeCode}
+                      onRemove={removeAccess}
+                      onClose={() => (accessTarget = undefined)}
+                    />
+                  {/key}
+                {/if}
                 {#if confirmation === `character-${character.id}`}<div
                     class="delete-confirmation character-confirmation"
                   >
@@ -515,6 +439,47 @@
             <h3>Aucun personnage</h3>
             <p>Créez une fiche puis attribuez-la à un participant.</p>
           </div>{/if}
+        {#if unassignedParticipants.length}
+          <details class="unassigned-access">
+            <summary>Accès sans personnage <span>{unassignedParticipants.length}</span></summary>
+            <div class="unassigned-list">
+              {#each unassignedParticipants as participant (participant.id)}
+                <article class="unassigned-player">
+                  <div class="unassigned-heading">
+                    <div>
+                      <strong>{participant.firstName}</strong>
+                      {#if !participant.active}<span class="revoked">Accès révoqué</span>{/if}
+                    </div>
+                    <button
+                      type="button"
+                      class="text-button"
+                      disabled={!!busy}
+                      aria-expanded={accessTarget?.participantId === participant.id &&
+                        !accessTarget?.characterId}
+                      onclick={() => openAccess(undefined, participant)}
+                    >
+                      Gérer l’accès
+                    </button>
+                  </div>
+                  {#if accessTarget?.participantId === participant.id && !accessTarget?.characterId}
+                    {#key participant.id}
+                      <ParticipantAccess
+                        {participant}
+                        participants={snapshot.participants}
+                        characters={snapshot.characters}
+                        busy={!!busy}
+                        onSave={saveAccess}
+                        onCode={changeCode}
+                        onRemove={removeAccess}
+                        onClose={() => (accessTarget = undefined)}
+                      />
+                    {/key}
+                  {/if}
+                </article>
+              {/each}
+            </div>
+          </details>
+        {/if}
       </section>
     {:else}
       <section aria-labelledby="inbox-heading">
@@ -602,12 +567,7 @@
     line-height: 1.05;
     font-weight: 600;
   }
-  .header-description {
-    margin: 1rem 0 0;
-    color: #64685f;
-    line-height: 1.6;
-    font-size: 0.9375rem;
-  }
+
   .game-controls {
     min-width: 260px;
     max-width: 350px;
@@ -644,7 +604,6 @@
     gap: 0.75rem;
   }
   .text-button,
-  .row-actions button,
   .character-actions button,
   .delete-confirmation button {
     border: 0;
@@ -777,63 +736,14 @@
   .section-title > button {
     flex-shrink: 0;
   }
-  .table-head,
-  .participant-row {
-    display: grid;
-    grid-template-columns: 1fr 1fr 1.9fr;
-    gap: 1rem;
-    align-items: center;
-  }
-  .table-head {
-    padding: 1rem 0;
-    border-bottom: 1px solid #cdd1c5;
-    color: #62685a;
-    font-size: 0.75rem;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-  }
-  .participant-row {
-    padding: 1.15rem 0;
-    border-bottom: 1px solid #dfe2d7;
-  }
-  .participant-name {
-    display: flex;
-    align-items: center;
-    gap: 0.8rem;
-  }
-  .initial {
-    height: 42px;
-    width: 42px;
-    display: grid;
-    place-items: center;
-    background: #e9ece0;
-    flex-shrink: 0;
-    font-size: 0.9375rem;
-  }
-  .participant-name strong {
-    font-weight: 500;
-    font-size: 0.9375rem;
-    overflow-wrap: anywhere;
-  }
+
   .revoked {
     display: block;
     font-size: 0.75rem;
     color: #9c3934;
     margin-top: 0.3rem;
   }
-  .assigned-character {
-    font-size: 0.8125rem;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    font-weight: 600;
-    overflow-wrap: anywhere;
-  }
-  .row-actions {
-    display: flex;
-    gap: 1rem;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-  }
+
   .danger-text {
     color: #a02b26;
   }
@@ -929,6 +839,55 @@
     justify-content: space-between;
     gap: 1rem;
     margin-top: 0.45rem;
+  }
+  .access-toggle {
+    width: 100%;
+    min-height: 44px;
+    margin-top: 10px;
+    border: 1px solid #d6d3cb;
+    background: transparent;
+    padding: 10px 12px;
+    font-size: 0.8125rem;
+    text-align: left;
+  }
+  .access-toggle[aria-expanded='true'] {
+    background: var(--accent-soft);
+    border-color: #d6a780;
+  }
+  .unassigned-access {
+    margin-top: 40px;
+    border-top: 1px solid #d6d3cb;
+  }
+  .unassigned-access summary {
+    min-height: 54px;
+    padding: 18px 0;
+    font-size: 0.875rem;
+    cursor: pointer;
+  }
+  .unassigned-access summary span {
+    margin-left: 8px;
+    color: #62685a;
+  }
+  .unassigned-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+  }
+  .unassigned-player {
+    min-width: 0;
+    border-top: 1px solid #dfe2d7;
+    padding-top: 10px;
+  }
+  .unassigned-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+  }
+  .unassigned-heading strong {
+    font-size: 0.875rem;
+    font-weight: 500;
+    overflow-wrap: anywhere;
   }
   .character-confirmation {
     flex-direction: column;
@@ -1040,25 +999,7 @@
     .admin {
       padding: 2.5rem 2rem 5rem;
     }
-    .table-head,
-    .participant-row {
-      grid-template-columns: 1fr 1fr;
-    }
-    .table-head span:last-child {
-      display: none;
-    }
-    .row-actions {
-      grid-column: 1 / -1;
-      justify-content: flex-start;
-      gap: 1.5rem;
-    }
-    .participant-form {
-      flex-wrap: wrap;
-    }
-    .participant-form .form-actions {
-      width: 100%;
-      justify-content: flex-end;
-    }
+
     .character-grid {
       gap: 2rem 1.25rem;
     }
@@ -1078,7 +1019,7 @@
     }
     .admin-nav {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 0.5rem;
       margin-bottom: 2rem;
     }
@@ -1121,6 +1062,31 @@
     }
     .character-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .character-tile.access-open {
+      grid-column: 1 / -1;
+    }
+    .access-open .character-open {
+      display: grid;
+      grid-template-columns: 84px minmax(0, 1fr);
+      gap: 0 16px;
+      align-items: start;
+    }
+    .access-open .character-image {
+      grid-row: 1 / 5;
+    }
+    .access-open h3 {
+      margin-top: 0;
+    }
+    .access-open .press-badge {
+      grid-column: 2;
+      justify-self: start;
+    }
+    .access-open .character-open p {
+      grid-column: 2;
+    }
+    .unassigned-list {
+      grid-template-columns: 1fr;
     }
     .character-actions {
       flex-wrap: wrap;

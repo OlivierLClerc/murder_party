@@ -135,6 +135,17 @@ export function createSupabaseRepository(url: string, key: string): Repository {
     };
   }
   async function messageFrom(r: Row, isOwn = false): Promise<Message> {
+    // message_id is UNIQUE: PostgREST embeds this one-to-one relationship as
+    // an object or null. Retain compatibility with array-shaped responses.
+    const embedded = r.message_attachments;
+    const attachments: Row[] =
+      embedded == null ? [] : Array.isArray(embedded) ? embedded : [embedded];
+    if (
+      attachments.some(
+        (attachment) => !attachment || typeof attachment !== 'object' || Array.isArray(attachment),
+      )
+    )
+      throw new Error('Les données des pièces jointes sont invalides.');
     return {
       id: r.id,
       conversationId: r.conversation_id,
@@ -144,7 +155,7 @@ export function createSupabaseRepository(url: string, key: string): Repository {
       isOwn,
       body: r.body,
       createdAt: r.created_at,
-      attachments: await Promise.all((r.message_attachments || []).map(attachmentFrom)),
+      attachments: await Promise.all(attachments.map(attachmentFrom)),
     };
   }
   async function getIdentity(): Promise<Identity | null> {

@@ -142,23 +142,14 @@
       </div>
     </form>
   {:else if sections.length}
-    <div class="rules-layout">
-      <nav class="rules-index" aria-label="Sections des règles du jeu">
-        {#each sections as section, index (section.id)}
-          <a href={`#regle-${section.id}`}>
-            <span>{String(index + 1).padStart(2, '0')}</span>{section.title}
-          </a>
-        {/each}
-      </nav>
-      <div class="rules-content">
-        {#each sections as section (section.id)}
-          <section id={`regle-${section.id}`} aria-labelledby={`regle-titre-${section.id}`}>
-            <h2 id={`regle-titre-${section.id}`}>{section.title}</h2>
-            {#if section.content.trim()}<RichText text={section.content} />
-            {:else}<p class="muted">À renseigner par le maître du jeu.</p>{/if}
-          </section>
-        {/each}
-      </div>
+    <div class="rules-content">
+      {#each sections as section (section.id)}
+        <section id={`regle-${section.id}`} aria-labelledby={`regle-titre-${section.id}`}>
+          <h2 id={`regle-titre-${section.id}`}>{section.title}</h2>
+          {#if section.content.trim()}<RichText text={section.content} />
+          {:else}<p class="muted">À renseigner par le maître du jeu.</p>{/if}
+        </section>
+      {/each}
     </div>
   {:else}
     <p class="empty-rules">Le maître du jeu n’a pas encore ajouté de règles.</p>
@@ -167,7 +158,7 @@
 
 <style>
   .game-rules {
-    max-width: 1120px;
+    max-width: 900px;
     margin: auto;
     padding: 48px 0 56px;
   }
@@ -189,38 +180,8 @@
   .rules-header button {
     flex-shrink: 0;
   }
-  .rules-layout {
-    display: grid;
-    grid-template-columns: minmax(140px, 0.6fr) minmax(0, 2fr);
-    gap: clamp(32px, 6vw, 90px);
+  .rules-content {
     padding-top: 40px;
-  }
-  .rules-index {
-    display: flex;
-    flex-direction: column;
-    align-self: start;
-    gap: 4px;
-    position: sticky;
-    top: 130px;
-  }
-  .rules-index a {
-    display: flex;
-    align-items: baseline;
-    gap: 14px;
-    padding: 12px 0;
-    font-size: 0.875rem;
-    line-height: 1.5;
-    text-decoration: none;
-    overflow-wrap: anywhere;
-  }
-  .rules-index a:hover {
-    text-decoration: underline;
-    text-underline-offset: 4px;
-  }
-  .rules-index span {
-    color: #a64e0c;
-    font-size: 0.7rem;
-    font-variant-numeric: tabular-nums;
   }
   .rules-content section {
     padding-bottom: 38px;
@@ -320,22 +281,8 @@
       flex-direction: column;
       padding-bottom: 26px;
     }
-    .rules-layout {
-      display: block;
-      padding-top: 16px;
-    }
-    .rules-index {
-      position: static;
-      flex-direction: row;
-      flex-wrap: wrap;
-      gap: 4px 24px;
-      padding-bottom: 22px;
-      margin-bottom: 28px;
-      border-bottom: 1px solid #dcdcd7;
-    }
-    .rules-index a {
-      min-height: 44px;
-      gap: 8px;
+    .rules-content {
+      padding-top: 28px;
     }
     .rules-content section {
       scroll-margin-top: 92px;

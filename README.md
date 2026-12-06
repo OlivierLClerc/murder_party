@@ -91,7 +91,7 @@ Le frontend est statique, sans serveur applicatif à maintenir. Les appels Supab
 
 1. Se connecter avec le compte MJ, puis créer une partie.
 2. Créer les personnages, remplir les champs et téléverser les portraits. Cocher **Membre de la presse** dans l'éditeur pour les personnages destinataires des informations Presse. Vérifier l'aperçu.
-3. Ajouter chaque participant avec son vrai prénom et lui attribuer une fiche.
+3. Sur la carte du personnage, cliquer sur **Attribuer un joueur**, renseigner le vrai prénom et créer l'accès. **Gérer l'accès** permet ensuite de modifier le prénom ou l'affectation, générer un nouveau code, révoquer ou retirer l'accès. Les comptes existants non attribués restent disponibles dans **Accès sans personnage**.
 4. Copier son code personnel immédiatement après génération et le lui transmettre en privé. Le code original n'est pas récupérable ensuite ; le régénérer si nécessaire.
 5. Le participant ouvre le site et colle son code. Il ne fournit ni nom, ni adresse email, ni mot de passe.
 6. Utiliser la messagerie MJ pour le groupe et les conversations individuelles. Les joueurs peuvent choisir un envoi anonyme dans le groupe. Dans **La presse**, les autres joueurs envoient des informations anonymes ; les personnages de presse les consultent sans répondre. Le MJ ne voit pas cette boîte.
@@ -100,6 +100,8 @@ Le frontend est statique, sans serveur applicatif à maintenir. Les appels Supab
 Le droit de lire la Presse suit l'affectation actuelle à une fiche cochée **Membre de la presse**, avec une session active. Modifier la case ou l'affectation modifie les droits en base sans redéploiement. Chaque destinataire Presse dispose de son propre état de lecture. Les nouvelles parties possèdent une boîte Presse même si aucun personnage n'a encore ce rôle.
 
 Pour préparer les règles, ouvrir **Règles du jeu → Modifier les règles** dans la navigation du compte MJ. Les trois rubriques sont initialement vides. Enregistrer pour rendre le contenu disponible aux participants de la partie, y compris les membres de la presse. Les autres comptes peuvent lire les règles mais ne peuvent pas les modifier. Le texte accepte paragraphes, gras, italique et listes. Supprimer toutes les sections laisse la page vide ; elles ne sont pas recréées automatiquement. Chaque partie conserve ses propres règles.
+
+L'administration s'ouvre directement sur les personnages ; les accès des joueurs se gèrent depuis les cartes, sans page Participants séparée. Pour les joueurs, **Règles du jeu** est le dernier onglet, après les conversations. Cette page affiche directement les sections, sans sommaire.
 
 ## Déployer sur GitHub Pages
 

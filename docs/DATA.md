@@ -66,6 +66,8 @@ La table `games` est déjà publiée dans Realtime : les participants reçoivent
 
 ## Images et stockage
 
+La relation `message_attachments.message_id` est unique : PostgREST renvoie donc une pièce jointe imbriquée sous forme d'objet, ou `null` si le message n'a pas d'image. L'adaptateur la transforme en tableau pour l'interface et accepte également un tableau déjà constitué. Cette normalisation évite qu'un upload réussi empêche ensuite l'affichage de l'historique. Elle conserve les erreurs API ou de signature des images au lieu de supprimer silencieusement les pièces jointes.
+
 Les originaux JPEG, PNG et WebP sont limités à 15 Mio, décodés dans le navigateur, redimensionnés à 1 600 pixels maximum sur le plus grand côté, puis réencodés en JPEG à qualité 0,8. Cette opération retire les métadonnées des originaux. Les buckets privés acceptent au maximum 5 Mio par fichier final.
 
 Les portraits utilisent `gameId/characterId/random.jpg`. Les pièces jointes ordinaires utilisent `conversationId/userId/messageId.jpg`. Une pièce jointe anonyme utilise `conversationId/anonymous/messageId.jpg` et le nom générique `image.jpg`. La fonction Edge `upload-anonymous-image` reçoit l'image préparée, vérifie le JWT et sa réservation avec les droits du participant, puis transfère les octets avec la clé serveur. Aucun identifiant d'auteur n'est ajouté au chemin, au nom, aux métadonnées utilisateur ou aux colonnes de propriétaire Storage. Le SQL refuse de publier une image anonyme détenue par un utilisateur. Les uploads directs vers la boîte Presse sont refusés.

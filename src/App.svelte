@@ -165,8 +165,6 @@
           </button>
         {:else}<button class:active={tab === 'character'} onclick={() => navigate('character')}>
             Mon personnage
-          </button><button class:active={tab === 'rules'} onclick={() => navigate('rules')}>
-            Règles du jeu
           </button><button class:active={tab === 'group'} onclick={() => navigate('group')}>
             Le groupe{#if group?.unread}<span class="unread">{group.unread}</span>{/if}
           </button><button class:active={tab === 'press'} onclick={() => navigate('press')}>
@@ -175,6 +173,8 @@
             Le maître du jeu{#if privateChat?.unread}<span class="unread">
                 {privateChat.unread}
               </span>{/if}
+          </button><button class:active={tab === 'rules'} onclick={() => navigate('rules')}>
+            Règles du jeu
           </button>{/if}
       </nav>
       <div class="account">
