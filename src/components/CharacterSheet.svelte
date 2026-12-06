@@ -1,12 +1,11 @@
 <script lang="ts">
   import type { Character } from '../lib/types';
   import RichText from './RichText.svelte';
-  import { displayAccent } from '../lib/characters';
+  import { DEFAULT_ACCENT } from '../lib/characters';
   let { character }: { character: Character } = $props();
-  let accent = $derived(displayAccent(character.accent));
 </script>
 
-<article class="character-sheet" style:--character-accent={accent}>
+<article class="character-sheet" style:--character-accent={DEFAULT_ACCENT}>
   <div class="portrait-column">
     <figure class="portrait-frame">
       {#if character.portrait}<img
@@ -116,7 +115,7 @@
     width: 100%;
     aspect-ratio: 3/4;
     object-fit: cover;
-    background: #e7e7e4;
+    background: var(--character-accent);
   }
   .portrait-placeholder {
     display: grid;

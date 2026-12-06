@@ -1,6 +1,6 @@
 # Pumpkin'Pop
 
-Application de murder party réutilisable, en français, avec une interface éditoriale inspirée de la référence fournie : portraits, typographie noire, fonds clairs et accents configurables. Svelte 5, TypeScript et Vite côté navigateur ; Supabase Auth, PostgreSQL, Realtime, Storage et Edge Functions côté serveur. Hébergement statique prévu sur GitHub Pages.
+Application de murder party réutilisable, en français, avec une interface éditoriale inspirée de la référence fournie : portraits sur fond orange commun (`#e8812e`), typographie noire et fonds clairs. Svelte 5, TypeScript et Vite côté navigateur ; Supabase Auth, PostgreSQL, Realtime, Storage et Edge Functions côté serveur. Hébergement statique prévu sur GitHub Pages.
 
 Le projet comprend une démonstration locale explicitement signalée et une intégration Supabase réelle. Il inclut désormais l'envoi anonyme dans le groupe et une boîte de réception commune aux personnages de presse. Le [rapport de validation](docs/VALIDATION.md) distingue les vérifications locales des essais sur le backend réel. Le déploiement GitHub Pages et les essais sur téléphones restent à vérifier.
 

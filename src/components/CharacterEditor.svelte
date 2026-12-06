@@ -150,14 +150,6 @@
             <label class="field">
               Âge<input required type="number" min="0" max="150" step="1" bind:value={draft.age} />
             </label>
-            <label class="field">
-              Couleur d’accent
-              <div class="color-field">
-                <input type="color" bind:value={draft.accent} aria-label="Couleur d’accent" /><span>
-                  {draft.accent}
-                </span>
-              </div>
-            </label>
             <label class="press-option">
               <input type="checkbox" bind:checked={draft.isPress} disabled={busy} />
               <span>Membre de la presse</span>
@@ -422,7 +414,7 @@
     width: 150px;
     height: 190px;
     object-fit: cover;
-    background: #e6e9df;
+    background: var(--accent);
   }
   .portrait-empty {
     display: grid;
@@ -508,21 +500,6 @@
     margin: 0;
     padding: 0;
     accent-color: var(--accent);
-  }
-  .color-field {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    height: 47px;
-    font-size: 0.875rem;
-  }
-  input[type='color'] {
-    height: 44px;
-    width: 48px;
-    padding: 0;
-    border: 0;
-    cursor: pointer;
-    background: transparent;
   }
   .narrative-fields,
   .entry-list,

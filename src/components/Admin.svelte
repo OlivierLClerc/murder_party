@@ -3,7 +3,7 @@
   import type { Character, Participant, Repository, Snapshot } from '../lib/types';
   import CharacterEditor from './CharacterEditor.svelte';
   import ParticipantAccess from './ParticipantAccess.svelte';
-  import { DEFAULT_ACCENT, displayAccent } from '../lib/characters';
+  import { DEFAULT_ACCENT } from '../lib/characters';
 
   let {
     snapshot,
@@ -348,7 +348,7 @@
                   onclick={() => (editingCharacter = character)}
                   aria-label={`Modifier ${character.name}`}
                 >
-                  <div class="character-image" style:background={displayAccent(character.accent)}>
+                  <div class="character-image" style:background={DEFAULT_ACCENT}>
                     {#if character.portrait}<img
                         src={character.portrait}
                         alt={`Portrait de ${character.name}`}
