@@ -63,7 +63,6 @@
       </div>
     </section>
     <section id="confidentiel" class="confidential">
-      <p class="eyebrow">POUR VOUS UNIQUEMENT</p>
       <h2>Tes informations confidentielles</h2>
       <ul class="detail-list">
         {#each character.secrets as secret (secret.id)}<li>
@@ -153,14 +152,20 @@
     overflow-wrap: anywhere;
   }
   .identity {
-    display: flex;
-    gap: clamp(25px, 4vw, 65px);
+    display: grid;
+    gap: 12px;
     margin: 0 0 32px;
+  }
+  .identity > div {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    align-items: baseline;
+    gap: 16px;
   }
   .identity dt {
     font-size: 0.75rem;
     color: #767676;
-    margin-bottom: 6px;
+    margin: 0;
   }
   .identity dd {
     margin: 0;
@@ -214,10 +219,6 @@
     border-top: 1px solid #dcdcd7;
     margin-top: 44px;
   }
-  .confidential .eyebrow {
-    font-size: 0.63rem;
-    margin-bottom: 12px;
-  }
   .detail-list {
     padding-left: 18px;
   }
@@ -259,9 +260,6 @@
     h1 {
       font-size: 3.8rem;
     }
-    .identity {
-      gap: 24px;
-    }
     figcaption span:last-child {
       display: none;
     }
@@ -300,7 +298,6 @@
       margin-bottom: 26px;
     }
     .identity {
-      gap: 44px;
       margin-bottom: 24px;
     }
     .sheet-index {

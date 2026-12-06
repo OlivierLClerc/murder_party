@@ -1,20 +1,20 @@
 # Validation de livraison — 6 décembre 2026
 
-Le projet a été vérifié localement sous Windows, Node.js 24 et Chromium, puis sur le backend Supabase de développement. La migration `202612060002_press_anonymous.sql` et la fonction `upload-anonymous-image` sont déployées, en complément du schéma et des fonctions initiales. Les contrôles réels Auth, Realtime, Storage, anonymat et Presse ont réussi. Le frontend n'a pas été poussé ni publié sur GitHub Pages lors de cette livraison.
+Le projet a été vérifié localement sous Windows, Node.js 24 et Chromium, puis sur le backend Supabase de développement. Les migrations `202612060002_press_anonymous.sql` et `202612060003_game_rules.sql`, ainsi que la fonction `upload-anonymous-image`, sont déployées en complément du socle initial. Les contrôles réels Auth, Realtime, Storage, anonymat, Presse et règles partagées ont réussi. Le logo fourni est intégré, les champs d'identité de la fiche sont disposés verticalement et la mention « POUR VOUS UNIQUEMENT » est retirée. Le frontend n'a pas été poussé ni publié sur GitHub Pages lors de cette livraison.
 
 | Vérification                                                     | Résultat                                                                                                                        |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | TypeScript et Svelte                                             | Aucun défaut ni avertissement                                                                                                   |
-| Tests unitaires, configuration, codes, reprise du seed et Presse | 38 tests réussis dans 6 fichiers                                                                                                |
+| Tests unitaires, configuration, codes, reprise du seed et Presse | 47 tests réussis dans 7 fichiers                                                                                                |
 | Auth, Realtime et Storage réels                                  | Assertions réussies, dont images anonymes, réessais, Presse, changements de rôle et révocation                                  |
 | Initialisation Supabase                                          | 11 personnages, 11 participants actifs avec fiche attribuée, dont PRESS 01 / PRESS 02, 13 conversations et 11 codes sauvegardés |
 | Extension du seed de neuf à onze participants                    | Deux personnages Presse ajoutés ; les neuf codes originaux sont vérifiés inchangés                                              |
 | Nettoyage des tests distants                                     | Aucune partie TEST restante après le scénario                                                                                   |
-| PostgreSQL embarqué / politiques RLS                             | 137 assertions réussies                                                                                                         |
-| Parcours navigateur Chromium                                     | 11 scénarios réussis                                                                                                            |
+| PostgreSQL embarqué / politiques RLS                             | 185 assertions réussies                                                                                                         |
+| Parcours navigateur Chromium                                     | 17 scénarios réussis                                                                                                            |
 | Fonctions Edge en TypeScript strict                              | Vérification réussie                                                                                                            |
 | Compilation Vite de production                                   | Réussie                                                                                                                         |
-| Chargement sous `/MP/`                                           | Ressources locales HTTP 200, aucune erreur JavaScript                                                                           |
+| Chargement sous `/murder_party/`                                 | Ressources locales HTTP 200, aucune erreur JavaScript                                                                           |
 | Écrans de connexion de production                                | Code joueur et connexion email/mot de passe MJ vérifiés visuellement                                                            |
 | Largeurs mobiles et bureau                                       | 320, 390, 768 et 1280 pixels pour l'administration ; fiche et chat vérifiés aux dimensions téléphone et bureau                  |
 | Audit npm                                                        | Aucune vulnérabilité signalée lors de la vérification initiale                                                                  |
@@ -33,6 +33,12 @@ Le projet a été vérifié localement sous Windows, Node.js 24 et Chromium, pui
 9. Révocation depuis l'onglet MJ : retrait de la fiche en mémoire côté joueur et refus après rechargement.
 10. Groupe : envoi anonyme, bulles sortantes conservées pour l'auteur, libellé anonyme pour l'autre session et réessai sans révélation ni doublon.
 11. Presse : envoi d'information anonyme par un joueur, lecture de ses propres envois uniquement, réception commune par PRESS 01 et PRESS 02, boîte en lecture seule, absence de boîte côté MJ et modification du rôle dans l'éditeur.
+12. Règles : le MJ publie les trois sections et le joueur reçoit le texte formaté dans un autre onglet, sans commande d'édition.
+13. Ajout, réordre et suppression des sections, conservation d'un tableau vide après rechargement et séparation des règles par partie.
+14. Navigation joueur/MJ, boutons et badges visibles aux largeurs 320, 390, 700, 768, 900 et 1280 pixels.
+15. Un ancien brouillon ne remplace pas les règles publiées depuis un autre onglet ; le texte saisi reste disponible après le conflit.
+16. La même protection fonctionne avec une notification différée : la comparaison atomique de la version de référence bloque l'écrasement.
+17. Une mise à jour de l'ancienne partie pendant le chargement d'une nouvelle ne rétablit pas l'ancienne sélection.
 
 Ces échanges entre onglets utilisent la démonstration locale. Playwright démarre un serveur de démonstration dédié sur le port 5175 et utilise un seul worker ; les parcours ne dépendent pas du serveur de développement connecté à Supabase. Ils vérifient les interfaces et ne sont pas présentés comme une validation de Supabase Realtime.
 
@@ -50,10 +56,16 @@ Les fonctions d'authentification et d'administration initiales ont été vérifi
 
 La garantie d'anonymat porte sur l'application, les API utilisateur et Realtime, y compris le compte MJ. Les tests ne prétendent pas empêcher un opérateur doté d'un accès administrateur direct à Supabase de lire la correspondance privée des auteurs. Les données de démonstration dans le navigateur ne constituent pas une frontière de confidentialité.
 
+## Règles et nouvelle présentation
+
+La migration des règles a aussi été testée directement : propriétaires distincts, joueurs ordinaires et Presse, comptes anonymes ou révoqués, validation des données, écriture SQL directe et conservation des autres colonnes de la partie. Le scénario réel vérifie les événements UPDATE de `games` pour les membres autorisés et deux sauvegardes concurrentes depuis la même version : une seule réussit, l'autre reçoit un conflit sans écrasement. Les parties temporaires sont nettoyées. La partie de démonstration existante conserve onze participants et reçoit les trois rubriques vides attendues.
+
+La compilation de production configurée a été servie sous `/murder_party/`. Le logo charge sans erreur, le titre est orange avec une apostrophe verte, les formulaires joueur et MJ sont présents et aucun module de stockage de démonstration ni identifiant serveur privé n'est inclus dans le bundle.
+
 ## À vérifier avant une soirée
 
 - Réexécuter `npm run test:backend` après toute modification des politiques ou des fonctions sur un projet de développement isolé.
-- Vérifier que les deux migrations et les trois fonctions sont déployées avec les mêmes origines CORS autorisées.
+- Vérifier que les trois migrations et les trois fonctions sont déployées avec les mêmes origines CORS autorisées.
 - Vérifier la restauration après fermeture complète du navigateur.
 - Valider Realtime entre deux appareils ; les sessions distinctes et les règles de Storage ont été testées via leurs API réelles.
 - Tester une coupure Internet sur téléphone, le retour au premier plan et les réessais d'upload.

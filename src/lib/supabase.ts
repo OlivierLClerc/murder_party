@@ -14,6 +14,7 @@ import type {
 import { compressImage } from './images';
 import { AccessExpiredError } from './errors';
 import { MESSAGE_PAGE_SIZE, parseMessageCursor } from './messages';
+import { defaultGameRules, normalizeGameRules, validateStoredGameRules } from './rules';
 
 type Row = Record<string, any>;
 type Result<T> = { data: T; error: { message: string; code?: string } | null };
@@ -26,7 +27,12 @@ function value<T>(result: Result<T>): T {
   }
   return result.data;
 }
-const gameFrom = (r: Row): Game => ({ id: r.id, name: r.name, createdAt: r.created_at });
+const gameFrom = (r: Row): Game => ({
+  id: r.id,
+  name: r.name,
+  createdAt: r.created_at,
+  rules: r.rules == null ? defaultGameRules() : validateStoredGameRules(r.rules),
+});
 const participantFrom = (r: Row): Participant => ({
   id: r.id,
   gameId: r.game_id,
@@ -452,6 +458,15 @@ export function createSupabaseRepository(url: string, key: string): Repository {
     },
     async renameGame(id, name) {
       value(await client.from('games').update({ name: name.trim() }).eq('id', id));
+    },
+    async saveGameRules(gameId, sections, expectedSections) {
+      value(
+        await client.rpc('save_game_rules', {
+          p_game_id: gameId,
+          p_sections: normalizeGameRules(sections),
+          ...(expectedSections === undefined ? {} : { p_expected_sections: expectedSections }),
+        }),
+      );
     },
     async saveCharacter(character) {
       const portrait = portraitPaths.get(character.portrait) || character.portrait;

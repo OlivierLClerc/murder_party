@@ -8,6 +8,12 @@ export interface Game {
   id: string;
   name: string;
   createdAt: string;
+  rules?: RuleSection[];
+}
+export interface RuleSection {
+  id: string;
+  title: string;
+  content: string;
 }
 export interface Relation {
   id: string;
@@ -110,6 +116,11 @@ export interface Repository {
   ): () => void;
   createGame(name: string): Promise<Game>;
   renameGame(id: string, name: string): Promise<void>;
+  saveGameRules(
+    gameId: string,
+    sections: RuleSection[],
+    expectedSections?: RuleSection[],
+  ): Promise<void>;
   saveCharacter(character: Character): Promise<void>;
   deleteCharacter(id: string): Promise<void>;
   uploadPortrait(gameId: string, characterId: string, file: File): Promise<string>;

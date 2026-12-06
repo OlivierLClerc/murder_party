@@ -1,5 +1,6 @@
 ﻿<script lang="ts">
   import type { Repository, Role } from '../lib/types';
+  import BrandLogo from './BrandLogo.svelte';
   let { repository, onLogin }: { repository: Repository; onLogin: () => Promise<void> } = $props();
   let admin = $state(false);
   let code = $state('');
@@ -40,6 +41,7 @@
     <div class="login-content">
       <header class="login-header">
         <h1><a href={import.meta.env.BASE_URL}>Pumpkin<span>'</span>Pop</a></h1>
+        <BrandLogo kind="login" />
       </header>
 
       {#if repository.mode === 'demo'}
@@ -162,6 +164,7 @@
 
   h1 {
     margin: 0;
+    color: #e8812e;
     font-size: clamp(2.4rem, 8vw, 3.1rem);
     font-weight: 650;
     line-height: 1.15;
@@ -174,7 +177,7 @@
   }
 
   h1 span {
-    color: var(--accent, #e8812e);
+    color: #185d27;
   }
 
   form {

@@ -56,6 +56,14 @@ Les fonctions `can_conversation`, `can_message` et `can_send_conversation` sépa
 
 L'anonymat concerne l'application, les API utilisateur et Realtime, y compris le compte MJ. L'opérateur ayant un accès administrateur direct au projet Supabase peut lire la correspondance dans le schéma privé. Il ne s'agit pas d'une protection contre cet opérateur. Les informations que l'auteur inclut dans le texte ou l'image peuvent aussi l'identifier.
 
+## Règles communes de la partie
+
+La migration `202612060003_game_rules.sql` ajoute `games.rules`, un tableau JSON ordonné de sections `{id, title, content}`. Les anciennes et nouvelles parties commencent avec **Pitch**, **Corruption** et **Objectifs**, sans contenu inventé. Un tableau vide est conservé tel quel. Les données locales existantes reçoivent uniquement ce champ manquant, sans réinitialisation des fiches, conversations ou permissions.
+
+Les politiques RLS de `games` autorisent la lecture au propriétaire MJ et aux participants actifs de cette partie. Le RPC `save_game_rules` réserve la modification au MJ propriétaire et remplace uniquement les règles dans une transaction. Une contrainte valide aussi les mises à jour directes : au plus 50 sections, identifiants uniques, titres non vides de 120 caractères maximum, contenus de 50 000 caractères maximum et ensemble limité à 1 Mio. Les joueurs, comptes révoqués et autres MJ ne peuvent pas les modifier.
+
+La table `games` est déjà publiée dans Realtime : les participants reçoivent les nouvelles règles après enregistrement, sans redéploiement du frontend. `GameRules.svelte` affiche le texte avec le même assainissement Markdown que les fiches. Le brouillon du MJ reste local au composant jusqu'à son enregistrement ; un changement de partie ouvre un autre brouillon. L'éditeur transmet aussi la version initialement lue à `save_game_rules` : si les règles ont changé entre-temps, la comparaison SQL atomique refuse la sauvegarde avec un conflit, sans effacer le nouveau contenu. Le brouillon reste disponible pour être repris.
+
 ## Images et stockage
 
 Les originaux JPEG, PNG et WebP sont limités à 15 Mio, décodés dans le navigateur, redimensionnés à 1 600 pixels maximum sur le plus grand côté, puis réencodés en JPEG à qualité 0,8. Cette opération retire les métadonnées des originaux. Les buckets privés acceptent au maximum 5 Mio par fichier final.
@@ -66,4 +74,4 @@ Ces chemins restent stables lors des nouvelles tentatives. Une image envoyée es
 
 ## Vérification
 
-`tests/messages.test.ts` couvre les égalités d'horodatage, la validation des curseurs et une coupure de 125 messages. `tests/images.test.ts` vérifie les limites d'import, et `tests/demo.test.ts` couvre la cohérence du parcours local, l'anonymat de présentation et les règles de la Presse. Les tests PostgreSQL ajoutent les contrôles sur les champs publics, les tables d'auteurs privées, les propriétaires Storage, les changements de rôle et les compteurs filtrés. Ces tests ne remplacent pas les tests d'intégration Storage, Auth et Realtime avec un projet Supabase réel. Le scénario `scripts/test-backend.mjs` permet cette vérification après application des deux migrations et déploiement des trois Edge Functions.
+`tests/messages.test.ts` couvre les égalités d'horodatage, la validation des curseurs et une coupure de 125 messages. `tests/images.test.ts` vérifie les limites d'import, et `tests/demo.test.ts` couvre la cohérence du parcours local, l'anonymat de présentation et les règles de la Presse. Les tests PostgreSQL ajoutent les contrôles sur les champs publics, les tables d'auteurs privées, les propriétaires Storage, les changements de rôle et les compteurs filtrés. Ces tests ne remplacent pas les tests d'intégration Storage, Auth et Realtime avec un projet Supabase réel. Le scénario `scripts/test-backend.mjs` permet cette vérification après application des trois migrations et déploiement des trois Edge Functions.

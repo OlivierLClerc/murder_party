@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDemoRepository } from '../src/lib/demo';
+import { defaultGameRules } from '../src/lib/rules';
 
 function memoryStorage(): Storage {
   const data = new Map<string, string>();
@@ -134,7 +135,9 @@ describe('local demonstration workflows', () => {
     });
     const upgraded = JSON.parse(localStorage.getItem('entracte.demo.v1')!);
     expect(upgraded.version).toBe(2);
-    expect(upgraded.games).toEqual(legacy.games);
+    expect(upgraded.games).toEqual(
+      legacy.games.map((game) => ({ ...game, rules: defaultGameRules() })),
+    );
     expect(upgraded.reads).toEqual(legacy.reads);
     expect(
       upgraded.participants.find((value: { id: string }) => value.id === participantId),
@@ -237,6 +240,112 @@ describe('local demonstration workflows', () => {
     expect(next.participants).toHaveLength(0);
     expect(next.conversations).toHaveLength(1);
     expect(await repo.messages(next.conversations[0].id)).toHaveLength(0);
+  });
+
+  it('adds defaults to legacy v2 games while preserving existing and deliberately empty rules', async () => {
+    const repo = createDemoRepository();
+    await repo.loginDemo('gm');
+    const initial = await repo.load();
+    const customized = await repo.createGame('Règles personnalisées');
+    const empty = await repo.createGame('Sans sections');
+    const customRules = [{ id: 'own-rule', title: 'Notre règle', content: 'Contenu conservé' }];
+    await repo.saveGameRules(customized.id, customRules);
+    await repo.saveGameRules(empty.id, []);
+    const stored = JSON.parse(localStorage.getItem('entracte.demo.v1')!);
+    delete stored.games.find((game: { id: string }) => game.id === initial.game!.id).rules;
+    localStorage.setItem('entracte.demo.v1', JSON.stringify(stored));
+
+    const reload = createDemoRepository();
+    expect((await reload.load(initial.game!.id)).game?.rules).toEqual(defaultGameRules());
+    expect((await reload.load(customized.id)).game?.rules).toEqual(customRules);
+    expect((await reload.load(empty.id)).game?.rules).toEqual([]);
+    expect(JSON.parse(localStorage.getItem('entracte.demo.v1')!)).toEqual({
+      ...stored,
+      games: stored.games.map((game: { id: string }) =>
+        game.id === initial.game!.id ? { ...game, rules: defaultGameRules() } : game,
+      ),
+    });
+  });
+
+  it('lets the GM save isolated rules, notifies readers and denies player edits', async () => {
+    const repo = createDemoRepository();
+    await repo.loginDemo('gm');
+    const initial = await repo.load();
+    const other = await repo.createGame('Autre partie');
+    expect(other.rules).toEqual(defaultGameRules());
+    const onChange = vi.fn();
+    const unsubscribe = repo.subscribe(initial.game!.id, onChange, () => {});
+    try {
+      const input = [{ id: 'pitch', title: '  Le pitch  ', content: 'Texte commun aux joueurs' }];
+      await repo.saveGameRules(initial.game!.id, input);
+      expect(onChange).toHaveBeenCalledOnce();
+      input[0].content = 'Unpublished draft';
+      expect((await repo.load(initial.game!.id)).game?.rules).toEqual([
+        { id: 'pitch', title: 'Le pitch', content: 'Texte commun aux joueurs' },
+      ]);
+      expect((await repo.load(other.id)).game?.rules).toEqual(defaultGameRules());
+      await expect(
+        repo.saveGameRules(initial.game!.id, [{ id: 'bad', title: '', content: '' }]),
+      ).rejects.toThrow();
+      await expect(repo.saveGameRules('missing-game', [])).rejects.toThrow('introuvable');
+      expect(onChange).toHaveBeenCalledOnce();
+      await repo.loginDemo('player', initial.participants[0].id);
+      expect((await repo.load()).game?.rules?.[0].content).toBe('Texte commun aux joueurs');
+      await expect(repo.saveGameRules(initial.game!.id, [])).rejects.toThrow('réservé');
+      await expect(repo.saveGameRules(other.id, [])).rejects.toThrow('réservé');
+      expect((await repo.load(other.id)).game?.id).toBe(initial.game!.id);
+      await repo.loginDemo('gm');
+      await repo.saveGameRules(initial.game!.id, []);
+      expect((await createDemoRepository().load(initial.game!.id)).game?.rules).toEqual([]);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('rejects a stale rules draft without changing a newer saved version', async () => {
+    const repo = createDemoRepository();
+    await repo.loginDemo('gm');
+    const original = (await repo.load()).game!;
+    const latest = [
+      { id: 'pitch', title: 'Pitch actualisé', content: 'Nouvelle version' },
+      { id: 'custom', title: 'Ajout', content: 'À conserver' },
+    ];
+    await repo.saveGameRules(original.id, latest, original.rules);
+    const stored = localStorage.getItem('entracte.demo.v1');
+    const otherTab = createDemoRepository();
+    await expect(otherTab.saveGameRules(original.id, [], original.rules)).rejects.toThrow(
+      'ont changé',
+    );
+    await expect(otherTab.saveGameRules(original.id, [], [...latest].reverse())).rejects.toThrow(
+      'ont changé',
+    );
+    expect((await otherTab.load(original.id)).game?.rules).toEqual(latest);
+    expect(localStorage.getItem('entracte.demo.v1')).toBe(stored);
+    await otherTab.saveGameRules(original.id, [], latest);
+    expect((await repo.load(original.id)).game?.rules).toEqual([]);
+    await expect(repo.saveGameRules(original.id, latest, latest)).rejects.toThrow('ont changé');
+  });
+
+  it('compares saved rules structurally without trimming the expected snapshot', async () => {
+    const repo = createDemoRepository();
+    await repo.loginDemo('gm');
+    const game = (await repo.load()).game!;
+    const stored = JSON.parse(localStorage.getItem('entracte.demo.v1')!);
+    stored.games.find((entry: { id: string }) => entry.id === game.id).rules = [
+      { content: '  Contenu sauvegardé\n', title: ' Titre externe ', id: 'external' },
+    ];
+    localStorage.setItem('entracte.demo.v1', JSON.stringify(stored));
+    const expected = [
+      { id: 'external', title: ' Titre externe ', content: '  Contenu sauvegardé\n' },
+    ];
+    expect((await repo.load(game.id)).game?.rules).toEqual(expected);
+    await expect(
+      repo.saveGameRules(game.id, [], [{ ...expected[0], title: 'Titre externe' }]),
+    ).rejects.toThrow('ont changé');
+    await repo.saveGameRules(game.id, [{ ...expected[0], content: 'Modification' }], expected);
+    expect((await repo.load(game.id)).game?.rules).toEqual([
+      { id: 'external', title: 'Titre externe', content: 'Modification' },
+    ]);
   });
 
   it('keeps anonymous group authors private while recognizing own messages and retries', async () => {

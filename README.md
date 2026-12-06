@@ -23,6 +23,7 @@ Pour réinitialiser la démo, supprimer les clés `entracte.demo.v1` de `localSt
 
 - Fiche réutilisable : portrait, identité, contexte, jour J, relations, informations confidentielles et objectifs avec points informatifs. Paragraphes, gras, italique et listes ; HTML nettoyé avant affichage.
 - Navigation mobile permanente entre personnage, groupe, presse et conversation privée MJ, avec non-lus.
+- **Règles du jeu** : page commune aux participants de la partie, avec les rubriques initiales **Pitch**, **Corruption** et **Objectifs**. Le MJ peut modifier le texte et les titres, ajouter, supprimer et réordonner les rubriques.
 - Messages texte et images, aperçu avant envoi, agrandissement, historique paginé, heures, états d'envoi et réessai sans doublon. Les messages ordinaires portent le vrai prénom ; le groupe propose aussi un envoi anonyme. Rattrapage des messages après reconnexion.
 - Presse : les joueurs sans rôle Presse envoient des informations toujours anonymes et voient leurs propres envois. Les participants affectés à un personnage **Membre de la presse** partagent la réception de tous les envois, en lecture seule, sans réponse possible. Le compte MJ n'a pas accès à cette boîte ni à l'identité des auteurs anonymes.
 - Administration : créer/sélectionner/renommer une partie, gérer participants et affectations, générer/copier/régénérer/révoquer les codes, éditer les fiches et réordonner leurs entrées, désigner les personnages de presse, consulter le groupe et les conversations privées MJ.
@@ -34,7 +35,7 @@ Pour réinitialiser la démo, supprimer les clés `entracte.demo.v1` de `localSt
 Le [guide Supabase](supabase/README.md) contient les commandes détaillées, les secrets des fonctions, le modèle de sécurité et les tests. Résumé :
 
 1. Créer un projet Supabase de développement.
-2. Appliquer les migrations dans l'ordre : `202612060001_initial.sql`, puis `202612060002_press_anonymous.sql`, via la CLI (`supabase link`, `supabase db push --remote`) ou l'éditeur SQL. La seconde étend une installation existante et ajoute une boîte Presse par partie. L'option `--remote` cible le projet Supabase lié ; sans elle, la CLI actuelle cible une base locale.
+2. Appliquer les migrations dans l'ordre : `202612060001_initial.sql`, `202612060002_press_anonymous.sql`, puis `202612060003_game_rules.sql`, via la CLI (`supabase link`, `supabase db push --remote`) ou l'éditeur SQL. La seconde ajoute la Presse et l'anonymat ; la troisième ajoute les règles propres à chaque partie. L'option `--remote` cible le projet Supabase lié ; sans elle, la CLI actuelle cible une base locale.
 3. Désactiver l'inscription publique et l'authentification anonyme. Conserver email/mot de passe pour le MJ. Régler la durée des JWT à 15 minutes et la Site URL sur le frontend.
 4. Configurer `ALLOWED_ORIGINS` et `LOGIN_RATE_LIMIT_SECRET`, puis déployer `access-code-login`, `manage-participant` et `upload-anonymous-image`. Les trois utilisent les mêmes origines autorisées. Leur configuration `verify_jwt=false` est intentionnelle : les fonctions privilégiées valident le bearer token côté serveur, puis les droits en base.
 5. Copier `.env.backend-test.example` vers `.env.backend-test`, remplir les valeurs serveur et créer le MJ avec `npm run seed:gm`. Ce fichier et `.local/` sont ignorés par Git.
@@ -98,6 +99,8 @@ Le frontend est statique, sans serveur applicatif à maintenir. Les appels Supab
 
 Le droit de lire la Presse suit l'affectation actuelle à une fiche cochée **Membre de la presse**, avec une session active. Modifier la case ou l'affectation modifie les droits en base sans redéploiement. Chaque destinataire Presse dispose de son propre état de lecture. Les nouvelles parties possèdent une boîte Presse même si aucun personnage n'a encore ce rôle.
 
+Pour préparer les règles, ouvrir **Règles du jeu → Modifier les règles** dans la navigation du compte MJ. Les trois rubriques sont initialement vides. Enregistrer pour rendre le contenu disponible aux participants de la partie, y compris les membres de la presse. Les autres comptes peuvent lire les règles mais ne peuvent pas les modifier. Le texte accepte paragraphes, gras, italique et listes. Supprimer toutes les sections laisse la page vide ; elles ne sont pas recréées automatiquement. Chaque partie conserve ses propres règles.
+
 ## Déployer sur GitHub Pages
 
 1. Créer un dépôt, y pousser ces sources sur la branche `main` et garder les fichiers secrets ignorés.
@@ -122,7 +125,7 @@ npm run build
 
 Les tests navigateur couvrent les parcours joueur et MJ, l'affichage sur téléphone, les échanges de démonstration entre onglets, les non-lus, le partage d'image, l'édition, l'envoi anonyme et la boîte Presse. `test:db` exécute toutes les migrations et les contrôles RLS sur un véritable moteur PostgreSQL embarqué, avec des tables Auth/Storage de test ; il ne remplace pas les services Supabase.
 
-Sur un projet Supabase de test, après application des deux migrations, déploiement des trois fonctions et configuration de `.env.backend-test`, exécuter `npm run test:backend`. Le scénario vérifie Auth, renouvellement, Realtime, accès interdits, images privées, révocation, anonymat des données reçues et droits de la Presse, puis nettoie ses données temporaires. Le rapport de validation précise quelle version a été exécutée. Le test et le frontend attendent que l'abonnement PostgreSQL soit prêt avant de considérer Realtime comme connecté.
+Sur un projet Supabase de test, après application des trois migrations, déploiement des trois fonctions et configuration de `.env.backend-test`, exécuter `npm run test:backend`. Le scénario vérifie Auth, renouvellement, Realtime, accès interdits, images privées, révocation, anonymat des données reçues et droits de la Presse, puis nettoie ses données temporaires. Le rapport de validation précise quelle version a été exécutée. Le test et le frontend attendent que l'abonnement PostgreSQL soit prêt avant de considérer Realtime comme connecté.
 
 Avant la soirée, vérifier sur deux navigateurs et deux téléphones : authentification par code, fermeture/réouverture, fiche correcte, absence d'accès aux autres fiches ou discussions, messages groupe/privés, non-lus, images, modification d'une fiche par le MJ, coupure réseau puis reprise, révocation et nouveau code. Tester aussi un envoi anonyme avec image, la réception par les deux personnages Presse, l'absence de réponse dans leur boîte et l'absence d'accès du MJ. Vérifier les règles avec des requêtes API directes, pas seulement avec la navigation.
 

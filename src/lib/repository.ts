@@ -36,6 +36,8 @@ function lazyDemo(): Repository {
     },
     createGame: (name) => getDemo().then((repo) => repo.createGame(name)),
     renameGame: (id, name) => getDemo().then((repo) => repo.renameGame(id, name)),
+    saveGameRules: (id, sections, expected) =>
+      getDemo().then((repo) => repo.saveGameRules(id, sections, expected)),
     saveCharacter: (character) => getDemo().then((repo) => repo.saveCharacter(character)),
     deleteCharacter: (id) => getDemo().then((repo) => repo.deleteCharacter(id)),
     uploadPortrait: (gameId, characterId, file) =>
@@ -69,6 +71,7 @@ function unconfigured(): Repository {
     },
     createGame: fail,
     renameGame: fail,
+    saveGameRules: fail,
     saveCharacter: fail,
     deleteCharacter: fail,
     uploadPortrait: fail,

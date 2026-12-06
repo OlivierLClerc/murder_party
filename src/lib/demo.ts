@@ -13,6 +13,7 @@ import type {
 import { compressImage, imageDataUrl } from './images';
 import { AccessExpiredError } from './errors';
 import { compareMessages, MESSAGE_PAGE_SIZE, parseMessageCursor } from './messages';
+import { defaultGameRules, gameRules, normalizeGameRules, validateStoredGameRules } from './rules';
 
 // Fictional development fixtures. This module is excluded from a configured production build.
 const STATE_KEY = 'entracte.demo.v1';
@@ -101,7 +102,14 @@ function pressConversation(gameId: string): Conversation {
 }
 
 function upgradeState(state: DemoState): boolean {
-  if (state.version >= 2) return false;
+  let changed = false;
+  for (const game of state.games) {
+    if (game.rules === undefined) {
+      game.rules = defaultGameRules();
+      changed = true;
+    }
+  }
+  if (state.version >= 2) return changed;
   state.authors ??= {};
   for (const message of state.messages) {
     if (message.senderId) state.authors[message.id] ??= message.senderId;
@@ -536,7 +544,12 @@ export function createDemoRepository(): Repository {
     async createGame(name) {
       requireGM();
       if (!name.trim()) throw new Error('Indiquez le nom de la partie.');
-      const game: Game = { id: uuid(), name: name.trim(), createdAt: now() };
+      const game: Game = {
+        id: uuid(),
+        name: name.trim(),
+        createdAt: now(),
+        rules: defaultGameRules(),
+      };
       update((state) => {
         state.games.push(game);
         state.conversations.push({
@@ -559,6 +572,23 @@ export function createDemoRepository(): Repository {
       update((state) => {
         const game = state.games.find((g) => g.id === id);
         if (game) game.name = name.trim();
+      });
+    },
+    async saveGameRules(gameId, sections, expectedSections) {
+      if (requireGM().userId !== GM_ID) throw new Error('Cette partie ne vous appartient pas.');
+      const normalized = normalizeGameRules(sections);
+      update((state) => {
+        const game = state.games.find((entry) => entry.id === gameId);
+        if (!game) throw new Error('Cette partie est introuvable.');
+        if (
+          expectedSections !== undefined &&
+          JSON.stringify(validateStoredGameRules(gameRules(game))) !==
+            JSON.stringify(validateStoredGameRules(expectedSections))
+        )
+          throw new Error(
+            'Les règles ont changé depuis le début de votre modification. Rechargez-les avant de réessayer.',
+          );
+        game.rules = normalized;
       });
     },
     async saveCharacter(character) {

@@ -85,7 +85,7 @@ async function noRealtime(events, label) {
     delay(1200),
   ]);
 }
-function listen(client, conversationId, expectedId) {
+function listen(client, conversationId, expectedId, change = {}) {
   let resolveReceived, rejectReceived;
   const received = new Promise((resolve, reject) => {
     resolveReceived = resolve;
@@ -104,10 +104,10 @@ function listen(client, conversationId, expectedId) {
       .on(
         'postgres_changes',
         {
-          event: 'INSERT',
+          event: change.event || 'INSERT',
           schema: 'public',
-          table: 'messages',
-          filter: `conversation_id=eq.${conversationId}`,
+          table: change.table || 'messages',
+          filter: change.filter || `conversation_id=eq.${conversationId}`,
         },
         (payload) => {
           if (payload.new.id === expectedId) {
@@ -169,6 +169,75 @@ try {
   users.push(pb.participant.user_id);
   await login(alice, pa.code);
   await login(bob, pb.code);
+  const defaultRules = [
+    { id: 'pitch', title: 'Pitch', content: '' },
+    { id: 'corruption', title: 'Corruption', content: '' },
+    { id: 'objectifs', title: 'Objectifs', content: '' },
+  ];
+  const sharedRules = [
+    { id: 'objectifs', title: 'Objectifs modifiés', content: 'Lorem ipsum.\n\n**Lorem ipsum.**' },
+    { id: 'pitch', title: 'Pitch', content: 'Lorem ipsum.' },
+    { id: randomUUID(), title: 'Nouvelle rubrique', content: '' },
+  ];
+  assert.deepEqual(game.rules, defaultRules);
+  assert.deepEqual(
+    ok(await alice.from('games').select('rules').eq('id', game.id).single()).rules,
+    defaultRules,
+  );
+  empty(await alice.from('games').select('rules').eq('id', second.id));
+  empty(await anonymous.from('games').select('rules').eq('id', game.id));
+  for (const client of [alice, anonymous]) {
+    assert.equal(
+      (await client.rpc('save_game_rules', { p_game_id: game.id, p_sections: sharedRules })).error
+        ?.code,
+      '42501',
+    );
+  }
+  assert.equal(
+    (await alice.from('games').update({ rules: [] }).eq('id', game.id)).error?.code,
+    '42501',
+  );
+  assert.equal(
+    (
+      await gm.rpc('save_game_rules', {
+        p_game_id: game.id,
+        p_sections: [defaultRules[0], defaultRules[0]],
+      })
+    ).error?.code,
+    '22023',
+  );
+  assert.equal(
+    (
+      await admin
+        .from('games')
+        .update({ rules: [{ id: 'invalid', title: 'Titre', content: 3 }] })
+        .eq('id', game.id)
+    ).error?.code,
+    '23514',
+  );
+  assert.deepEqual(
+    ok(await alice.from('games').select('rules').eq('id', game.id).single()).rules,
+    defaultRules,
+  );
+  // A separate authenticated GM proves role alone cannot read/edit another game.
+  const outsider = make();
+  const outsiderEmail = `test-gm-${randomUUID()}@entracte.invalid`;
+  const outsiderPassword = `Aa1!${randomUUID().replaceAll('-', '')}`;
+  const outsiderUser = ok(
+    await admin.auth.admin.createUser({
+      email: outsiderEmail,
+      password: outsiderPassword,
+      email_confirm: true,
+    }),
+  ).user;
+  users.push(outsiderUser.id);
+  ok(await admin.from('game_masters').insert({ user_id: outsiderUser.id, first_name: 'TEST GM' }));
+  ok(await outsider.auth.signInWithPassword({ email: outsiderEmail, password: outsiderPassword }));
+  empty(await outsider.from('games').select('rules').eq('id', game.id));
+  assert.equal(
+    (await outsider.rpc('save_game_rules', { p_game_id: game.id, p_sections: [] })).error?.code,
+    '42501',
+  );
   assert.equal(ok(await alice.from('characters').select('*')).length, 1);
   assert.equal(ok(await bob.from('characters').select('*'))[0].id, b.id);
   for (const id of [b.id, other.id]) empty(await alice.from('characters').select('*').eq('id', id));
@@ -339,6 +408,117 @@ try {
   await login(charlie, pc.code);
   b.isPress = true;
   ok(await gm.rpc('save_character', { p_character: b }));
+  const rulesMetadataBefore = ok(
+    await gm.from('games').select('id,owner_id,name,created_at').eq('id', game.id).single(),
+  );
+  const rulesChange = { event: 'UPDATE', table: 'games', filter: `id=eq.${game.id}` };
+  const playerRulesEvents = listen(alice, game.id, game.id, rulesChange);
+  const pressRulesEvents = listen(bob, game.id, game.id, rulesChange);
+  const outsiderRulesEvents = listen(outsider, game.id, game.id, rulesChange);
+  await Promise.all(
+    [playerRulesEvents, pressRulesEvents, outsiderRulesEvents].map((event) => event.subscribed),
+  );
+  ok(
+    await gm.rpc('save_game_rules', {
+      p_game_id: game.id,
+      p_sections: sharedRules,
+      p_expected_sections: defaultRules,
+    }),
+  );
+  for (const payload of await Promise.all([
+    playerRulesEvents.received,
+    pressRulesEvents.received,
+  ])) {
+    assert.deepEqual(payload.rules, sharedRules);
+  }
+  await noRealtime(outsiderRulesEvents, 'Game rules leaked to another GM via Realtime');
+  assert.deepEqual(
+    ok(await gm.from('games').select('id,owner_id,name,created_at').eq('id', game.id).single()),
+    rulesMetadataBefore,
+  );
+  assert.deepEqual(
+    ok(await bob.from('games').select('rules').eq('id', game.id).single()).rules,
+    sharedRules,
+  );
+  assert.deepEqual(
+    ok(await gm.from('games').select('rules').eq('id', second.id).single()).rules,
+    defaultRules,
+  );
+  assert.equal(
+    (await bob.rpc('save_game_rules', { p_game_id: game.id, p_sections: [] })).error?.code,
+    '42501',
+  );
+  assert.equal(
+    (
+      await gm.rpc('save_game_rules', {
+        p_game_id: game.id,
+        p_sections: [],
+        p_expected_sections: defaultRules,
+      })
+    ).error?.code,
+    '40001',
+  );
+  assert.deepEqual(
+    ok(await alice.from('games').select('rules').eq('id', game.id).single()).rules,
+    sharedRules,
+  );
+  assert.equal(
+    (
+      await gm.rpc('save_game_rules', {
+        p_game_id: game.id,
+        p_sections: [],
+        p_expected_sections: {},
+      })
+    ).error?.code,
+    '22023',
+  );
+  ok(
+    await gm.rpc('save_game_rules', {
+      p_game_id: game.id,
+      p_sections: [],
+      p_expected_sections: sharedRules,
+    }),
+  );
+  assert.deepEqual(
+    ok(await alice.from('games').select('rules').eq('id', game.id).single()).rules,
+    [],
+  );
+  ok(await gm.rpc('save_game_rules', { p_game_id: game.id, p_sections: sharedRules }));
+  const concurrentRules = [
+    [{ id: 'tab-a', title: 'Version A', content: 'Lorem ipsum.' }],
+    [{ id: 'tab-b', title: 'Version B', content: 'Lorem ipsum.' }],
+  ];
+  const concurrentSaves = await Promise.all(
+    concurrentRules.map((sections) =>
+      gm.rpc('save_game_rules', {
+        p_game_id: game.id,
+        p_sections: sections,
+        p_expected_sections: sharedRules,
+      }),
+    ),
+  );
+  assert.equal(
+    concurrentSaves.filter((result) => !result.error).length,
+    1,
+    'Only one concurrent editor can save the shared base',
+  );
+  assert.equal(
+    concurrentSaves.filter((result) => result.error?.code === '40001').length,
+    1,
+    'The other concurrent editor receives a conflict',
+  );
+  const winningRules = concurrentRules[concurrentSaves.findIndex((result) => !result.error)];
+  assert.deepEqual(
+    ok(await alice.from('games').select('rules').eq('id', game.id).single()).rules,
+    winningRules,
+  );
+  ok(
+    await gm.rpc('save_game_rules', {
+      p_game_id: game.id,
+      p_sections: sharedRules,
+      p_expected_sections: winningRules,
+    }),
+  );
   const press = ok(await alice.rpc('conversation_summaries', { p_game_id: game.id })).find(
     (row) => row.kind === 'press',
   );
@@ -554,6 +734,7 @@ try {
   ok(await persisted.auth.setSession(ok(await alice.auth.getSession()).session));
   assert.equal(ok(await persisted.from('characters').select('id')).length, 1);
   await fn(gm, { action: 'revoke', id: pa.participant.id });
+  empty(await persisted.from('games').select('rules').eq('id', game.id));
   empty(await persisted.from('characters').select('*'));
   empty(await persisted.from('messages').select('*').eq('conversation_id', press.id));
   assert.deepEqual(ok(await persisted.rpc('own_message_ids', { p_ids: [anonymousMessageId] })), []);
@@ -573,6 +754,7 @@ try {
   // User-wide app metadata can change on refresh; old session_id must still fail.
   const refreshed = await persisted.auth.refreshSession();
   if (!refreshed.error) empty(await persisted.from('characters').select('*'));
+  if (!refreshed.error) empty(await persisted.from('games').select('rules').eq('id', game.id));
   assert.ok(
     (await anonymous.functions.invoke('access-code-login', { body: { code: pa.code } })).error,
   );
@@ -580,10 +762,11 @@ try {
   empty(await gm.from('participants').select('*').eq('id', pa.participant.id));
   empty(await alice.from('characters').select('*'));
   await fn(gm, { action: 'revoke', id: pb.participant.id });
+  empty(await bob.from('games').select('rules').eq('id', game.id));
   empty(await bob.from('messages').select('*').eq('conversation_id', press.id));
   assert.ok((await bob.storage.from('attachments').info(pressAttachment.path)).error);
   console.log(
-    'PASS : sessions Auth, code révoqué/régénéré, isolation, anonymat API/Realtime/images, presse en lecture seule sans accès MJ, réaffectation, messages propres, idempotence et non-lus.',
+    'PASS : sessions Auth, code révoqué/régénéré, règles partagées et Realtime réservés à la partie, isolation, anonymat API/Realtime/images, presse en lecture seule sans accès MJ, réaffectation, messages propres, idempotence et non-lus.',
   );
 } finally {
   try {

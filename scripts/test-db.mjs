@@ -134,6 +134,216 @@ const group = (await one("select id from conversations where game_id=$1 and kind
   .id;
 const privateA = (await one('select id from conversations where participant_id=$1', [pa.id])).id;
 const privateB = (await one('select id from conversations where participant_id=$1', [pb.id])).id;
+
+// Shared rules are validated by a table constraint as well as the GM-only RPC.
+const defaultRules = [
+  { id: 'pitch', title: 'Pitch', content: '' },
+  { id: 'corruption', title: 'Corruption', content: '' },
+  { id: 'objectifs', title: 'Objectifs', content: '' },
+];
+check(
+  JSON.stringify((await one('select rules from games where id=$1', [game])).rules) ===
+    JSON.stringify(defaultRules),
+  'New games receive exactly three empty rule headings',
+);
+await as(gm, null, () =>
+  db.query('update games set name=$1 where id=$2', ['Partie renommée', game]),
+);
+const metadataBeforeRules = await one('select id,owner_id,name,created_at from games where id=$1', [
+  game,
+]);
+const sharedRules = [
+  { id: 'objectifs', title: 'Objectifs modifiés', content: 'Lorem ipsum.\n\n**Lorem ipsum.**' },
+  { id: 'pitch', title: 'Pitch', content: 'Lorem ipsum.' },
+  { id: randomUUID(), title: 'Nouvelle rubrique', content: '' },
+];
+await as(gm, null, () =>
+  db.query('select save_game_rules($1,$2)', [game, JSON.stringify(sharedRules)]),
+);
+assert.deepEqual(
+  await one('select id,owner_id,name,created_at from games where id=$1', [game]),
+  metadataBeforeRules,
+);
+assertions++;
+await as(a, ga, async () => {
+  assert.deepEqual((await one('select rules from games where id=$1', [game])).rules, sharedRules);
+  assertions++;
+  check(
+    (await db.query('select rules from games where id=$1', [game2])).rows.length === 0,
+    'Rules of another game remain hidden',
+  );
+});
+await fails(
+  a,
+  ga,
+  () => db.query('select save_game_rules($1,$2)', [game, '[]']),
+  'Player cannot edit shared rules',
+);
+await fails(
+  a,
+  ga,
+  () => db.query('update games set rules=$1 where id=$2', ['[]', game]),
+  'Player cannot bypass rules RPC with direct update',
+);
+await fails(
+  gm2,
+  null,
+  () => db.query('select save_game_rules($1,$2)', [game, '[]']),
+  'Another GM cannot edit these rules',
+);
+await as(gm2, null, async () =>
+  check(
+    (await db.query('select rules from games where id=$1', [game])).rows.length === 0,
+    'Another GM cannot read these rules',
+  ),
+);
+await fails(
+  null,
+  null,
+  () => db.query('select rules from games'),
+  'Anonymous users cannot read rules',
+  'anon',
+);
+await fails(
+  null,
+  null,
+  () => db.query('select save_game_rules($1,$2)', [game, '[]']),
+  'Anonymous users cannot invoke rules mutation',
+  'anon',
+);
+await as(gm, null, () => db.query('select save_game_rules($1,$2)', [game, '[]']));
+check(
+  (await one('select rules from games where id=$1', [game])).rules.length === 0,
+  'GM can remove all rule sections',
+);
+const validRule = { id: 'valid-rule_01', title: 'v', content: '' };
+const validBoundaries = [
+  validRule,
+  { id: 'x'.repeat(100), title: '😀'.repeat(120), content: '😀'.repeat(50000) },
+];
+await as(gm, null, () =>
+  db.query('select save_game_rules($1,$2)', [game, JSON.stringify(validBoundaries)]),
+);
+check(
+  (await one('select rules from games where id=$1', [game])).rules[1].content ===
+    validBoundaries[1].content,
+  'Rule text limits count Unicode code points and accept the boundary',
+);
+const maxSections = Array.from({ length: 50 }, (_, index) => ({
+  id: `rule-${index}`,
+  title: 'Rubrique',
+  content: '',
+}));
+await as(gm, null, () =>
+  db.query('select save_game_rules($1,$2)', [game, JSON.stringify(maxSections)]),
+);
+check(
+  (await one('select rules from games where id=$1', [game])).rules.length === 50,
+  'Fifty rule sections are accepted',
+);
+await as(gm, null, () =>
+  db.query('select save_game_rules($1,$2)', [game, JSON.stringify(sharedRules)]),
+);
+const invalidRules = [
+  ['non-array', {}],
+  ['JSON null', null],
+  ['non-object section', [null]],
+  ['missing fields', [{ id: 'missing' }]],
+  ['numeric ID', [{ ...validRule, id: 12 }]],
+  ['empty ID', [{ ...validRule, id: '' }]],
+  ['unsafe ID', [{ ...validRule, id: 'a/b' }]],
+  ['non-ASCII ID', [{ ...validRule, id: 'règle' }]],
+  ['overlong ID', [{ ...validRule, id: 'x'.repeat(101) }]],
+  ['duplicate ID', [validRule, { ...validRule }]],
+  ['non-string title', [{ ...validRule, title: null }]],
+  ['blank title', [{ ...validRule, title: ' \t\n\u000b\u00a0\ufeff' }]],
+  ['overlong title', [{ ...validRule, title: 'x'.repeat(121) }]],
+  ['non-string content', [{ ...validRule, content: 3 }]],
+  ['overlong content', [{ ...validRule, content: 'x'.repeat(50001) }]],
+  ['unknown object field', [{ ...validRule, secret: 'Not a rules field' }]],
+  ['too many sections', [...maxSections, { ...validRule }]],
+  [
+    'over total size',
+    Array.from({ length: 21 }, (_, index) => ({
+      id: `large-${index}`,
+      title: 'Rubrique',
+      content: 'x'.repeat(50000),
+    })),
+  ],
+];
+for (const [label, invalid] of invalidRules) {
+  await fails(
+    gm,
+    null,
+    () => db.query('select save_game_rules($1,$2)', [game, JSON.stringify(invalid)]),
+    `Rules RPC rejects ${label}`,
+  );
+}
+await fails(
+  gm,
+  null,
+  () => db.query('select save_game_rules($1,null)', [game]),
+  'Rules RPC rejects SQL null',
+);
+for (const invalid of [[validRule, { ...validRule }], [{ ...validRule, content: 0 }], null]) {
+  await assert.rejects(() =>
+    db.query('update games set rules=$1 where id=$2', [JSON.stringify(invalid), game]),
+  );
+  assertions++;
+}
+await assert.rejects(() =>
+  db.query('insert into games(owner_id,name,rules) values($1,$2,$3)', [gm, 'Invalid rules', '{}']),
+);
+assertions++;
+assert.deepEqual((await one('select rules from games where id=$1', [game])).rules, sharedRules);
+assertions++;
+assert.deepEqual(
+  await one('select id,owner_id,name,created_at from games where id=$1', [game]),
+  metadataBeforeRules,
+);
+assertions++;
+
+const rulesEditBase = structuredClone(sharedRules);
+const newerRules = [{ id: 'newer', title: 'Version récente', content: 'Lorem ipsum.' }];
+await as(gm, null, () =>
+  db.query('select save_game_rules($1,$2,$3)', [
+    game,
+    JSON.stringify(newerRules),
+    JSON.stringify(rulesEditBase),
+  ]),
+);
+assert.deepEqual((await one('select rules from games where id=$1', [game])).rules, newerRules);
+assertions++;
+await assert.rejects(
+  () =>
+    as(gm, null, () =>
+      db.query('select save_game_rules($1,$2,$3)', [game, '[]', JSON.stringify(rulesEditBase)]),
+    ),
+  (error) => error.code === '40001',
+  'A stale GM editor receives a conflict instead of overwriting newer rules',
+);
+assertions++;
+assert.deepEqual((await one('select rules from games where id=$1', [game])).rules, newerRules);
+assertions++;
+await fails(
+  gm,
+  null,
+  () => db.query('select save_game_rules($1,$2,$3)', [game, '[]', '{}']),
+  'Malformed expected rules are rejected',
+);
+await as(gm, null, () =>
+  db.query('select save_game_rules($1,$2,$3)', [
+    game,
+    JSON.stringify(sharedRules),
+    JSON.stringify(newerRules),
+  ]),
+);
+assert.deepEqual(
+  await one('select id,owner_id,name,created_at from games where id=$1', [game]),
+  metadataBeforeRules,
+);
+assertions++;
+
 await as(a, ga, async () => {
   check(
     (await db.query('select * from characters')).rows.length === 1,
@@ -493,6 +703,16 @@ const gc = pc.access_generation;
 await db.query('select register_participant_session($1,$2,$3)', [pc.id, gc, sessions.get(c)]);
 cb.isPress = true;
 await as(gm, null, () => db.query('select save_character($1)', [cb]));
+await as(b, gb, async () => {
+  assert.deepEqual((await one('select rules from games where id=$1', [game])).rules, sharedRules);
+  assertions++;
+});
+await fails(
+  b,
+  gb,
+  () => db.query('select save_game_rules($1,$2)', [game, '[]']),
+  'Press participant can read but cannot edit shared rules',
+);
 const press = (await one("select id from conversations where game_id=$1 and kind='press'", [game]))
   .id;
 const otherPress = (
@@ -826,6 +1046,12 @@ check(
 );
 await db.query('select revoke_access_code($1)', [pa.id]);
 await as(a, ga, async () =>
+  check(
+    (await db.query('select rules from games where id=$1', [game])).rows.length === 0,
+    'Revoked player cannot read shared rules',
+  ),
+);
+await as(a, ga, async () =>
   check((await db.query('select * from characters')).rows.length === 0, 'Revoked JWT cannot read'),
 );
 await as(a, ga, async () =>
@@ -893,6 +1119,12 @@ check(
   'Character removal unassigns participant',
 );
 await db.query('select revoke_access_code($1)', [pb.id]);
+await as(b, gb, async () =>
+  check(
+    (await db.query('select rules from games where id=$1', [game])).rows.length === 0,
+    'Revoked press participant cannot read shared rules',
+  ),
+);
 await as(b, gb, async () => {
   check(
     (await db.query('select * from messages where conversation_id=$1', [press])).rows.length === 0,
@@ -927,6 +1159,6 @@ await as(b, gb, async () =>
   ),
 );
 console.log(
-  `PASS : ${assertions} assertions PostgreSQL/RLS, isolation, atomicité, images privées et révocation. Auth HTTP et Realtime nécessitent test:backend.`,
+  `PASS : ${assertions} assertions PostgreSQL/RLS, règles partagées, isolation, atomicité, images privées et révocation. Auth HTTP et Realtime nécessitent test:backend.`,
 );
 await db.close();

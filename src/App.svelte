@@ -7,13 +7,18 @@
   import CharacterSheet from './components/CharacterSheet.svelte';
   import Chat from './components/Chat.svelte';
   import Admin from './components/Admin.svelte';
+  import BrandLogo from './components/BrandLogo.svelte';
+  import GameRules from './components/GameRules.svelte';
   let snapshot = $state<Snapshot | null>(null);
   let booting = $state(true);
   let error = $state('');
-  let tab = $state<'character' | 'group' | 'press' | 'private' | 'admin' | 'inbox'>('character');
+  let tab = $state<'character' | 'rules' | 'group' | 'press' | 'private' | 'admin' | 'inbox'>(
+    'character',
+  );
   let conversationId = $state('');
   let revision = $state(0);
   let request = 0;
+  let requestedGameId: string | undefined;
   let subscribedGameId = $derived(snapshot?.game?.id);
   let group = $derived(snapshot?.conversations.find((c) => c.kind === 'group'));
   let privateChat = $derived(snapshot?.conversations.find((c) => c.kind === 'private'));
@@ -27,9 +32,10 @@
   async function refresh(gameId?: string) {
     const seq = ++request;
     try {
-      const next = await repository.load(gameId || snapshot?.game?.id);
+      const next = await repository.load(gameId || requestedGameId || snapshot?.game?.id);
       if (seq !== request) return;
       snapshot = next;
+      requestedGameId = next.game?.id;
       error = '';
       revision++;
       if (conversationId && !next.conversations.some((c) => c.id === conversationId))
@@ -39,6 +45,7 @@
         error = e instanceof Error ? e.message : 'Impossible de charger votre espace.';
         if (isAccessExpired(e)) {
           snapshot = null;
+          requestedGameId = undefined;
           conversationId = '';
         }
       }
@@ -46,6 +53,7 @@
     }
   }
   async function loggedIn() {
+    requestedGameId = undefined;
     await refresh();
     tab = snapshot?.identity.role === 'gm' ? 'admin' : 'character';
   }
@@ -67,6 +75,7 @@
     return repository.subscribe(
       gameId,
       () => {
+        if (requestedGameId && requestedGameId !== gameId) return;
         void refresh(gameId).catch(() => {});
       },
       () => {},
@@ -85,6 +94,7 @@
     window.scrollTo({ top: 0 });
   }
   async function selectGame(id: string) {
+    requestedGameId = id;
     try {
       conversationId = '';
       await refresh(id);
@@ -96,6 +106,7 @@
     try {
       await repository.logout();
       snapshot = null;
+      requestedGameId = undefined;
       conversationId = '';
       tab = 'character';
       error = '';
@@ -106,7 +117,7 @@
 </script>
 
 {#if booting}<div class="boot">
-    <span class="wordmark">Pumpkin'Pop</span>
+    <BrandLogo />
     <p>Chargement…</p>
   </div>
 {:else if !snapshot}
@@ -125,14 +136,14 @@
       </div>{/if}
     <header class="app-header">
       <a
-        class="wordmark"
+        class="brand-link"
         href={import.meta.env.BASE_URL}
         onclick={(e) => {
           e.preventDefault();
           navigate(snapshot?.identity.role === 'gm' ? 'admin' : 'character');
         }}
       >
-        Pumpkin'Pop
+        <BrandLogo />
       </a>
       <nav class="main-nav" aria-label="Navigation principale">
         {#if snapshot.identity.role === 'gm'}<button
@@ -149,8 +160,13 @@
           >
             Messagerie{#if totalUnread}<span class="unread">{totalUnread}</span>{/if}
           </button>
+          <button class:active={tab === 'rules'} onclick={() => navigate('rules')}>
+            Règles du jeu
+          </button>
         {:else}<button class:active={tab === 'character'} onclick={() => navigate('character')}>
             Mon personnage
+          </button><button class:active={tab === 'rules'} onclick={() => navigate('rules')}>
+            Règles du jeu
           </button><button class:active={tab === 'group'} onclick={() => navigate('group')}>
             Le groupe{#if group?.unread}<span class="unread">{group.unread}</span>{/if}
           </button><button class:active={tab === 'press'} onclick={() => navigate('press')}>
@@ -199,6 +215,13 @@
               Contacter le maître du jeu
             </button>
           </div>{/if}
+      {:else if tab === 'rules'}
+        {#if snapshot.game}{#key snapshot.game.id}<GameRules
+              game={snapshot.game}
+              canEdit={snapshot.identity.role === 'gm'}
+              {repository}
+              onSave={() => refresh()}
+            />{/key}{:else}<p class="empty-space">Créez une partie pour ajouter ses règles.</p>{/if}
       {:else if tab === 'admin' && snapshot.identity.role === 'gm'}<Admin
           {snapshot}
           {repository}
@@ -259,6 +282,7 @@
     display: grid;
     place-content: center;
     text-align: center;
+    justify-items: center;
   }
   .boot p {
     font-size: 0.85rem;
@@ -302,7 +326,11 @@
   .main-nav {
     display: flex;
     align-self: stretch;
-    gap: 34px;
+    gap: clamp(14px, 2vw, 30px);
+  }
+  .brand-link {
+    display: block;
+    flex-shrink: 0;
   }
   .main-nav > button {
     position: relative;
@@ -452,6 +480,34 @@
       max-width: 160px;
     }
   }
+  @media (min-width: 681px) and (max-width: 1000px) {
+    .app-header {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-rows: 52px 52px;
+      gap: 0 24px;
+    }
+    .main-nav {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      justify-content: space-between;
+      gap: 12px;
+      min-width: 0;
+    }
+    .main-nav > button {
+      min-width: 0;
+      white-space: normal;
+      line-height: 1.3;
+    }
+    .main-nav > button.active::after {
+      bottom: 4px;
+    }
+    .account {
+      grid-column: 2;
+      grid-row: 1;
+      justify-self: end;
+    }
+  }
   @media (max-width: 680px) {
     .demo-strip {
       padding: 6px 22px;
@@ -470,15 +526,12 @@
       padding: 0 22px;
       border-bottom: 1px solid #deded5;
     }
-    .wordmark {
-      font-size: 1.5rem;
-    }
     .main-nav {
       position: fixed;
       bottom: 0;
       left: 0;
       right: 0;
-      padding: 0 10px env(safe-area-inset-bottom);
+      padding: 0 6px env(safe-area-inset-bottom);
       height: calc(66px + env(safe-area-inset-bottom));
       gap: 0;
       justify-content: space-around;
@@ -491,7 +544,7 @@
       font-size: 0.72rem;
       white-space: normal;
       line-height: 1.4;
-      padding: 4px;
+      padding: 4px 2px;
     }
     .main-nav > button.active::after {
       top: 0;
@@ -557,7 +610,7 @@
   }
   @media (max-width: 680px) {
     .main-nav > button {
-      font-size: 0.8125rem;
+      font-size: 0.75rem;
     }
     .inbox-layout :global(.chat) {
       height: calc(100dvh - 231px - var(--demo-offset) - env(safe-area-inset-bottom));
