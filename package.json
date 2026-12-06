@@ -1,0 +1,38 @@
+{
+  "name": "entracte",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "format": "prettier --write src tests scripts supabase/functions *.ts *.js *.json .github/workflows/*.yml",
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "test:backend": "node --env-file=.env.backend-test scripts/test-backend.mjs",
+    "test:db": "node scripts/test-db.mjs",
+    "seed:gm": "node --env-file=.env.backend-test scripts/seed-backend.mjs --gm-only",
+    "seed:demo": "node --env-file=.env.backend-test scripts/seed-backend.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.0",
+    "dompurify": "^3.2.0",
+    "marked": "^15.0.0",
+    "svelte": "^5.0.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@playwright/test": "^1.51.0",
+    "@sveltejs/vite-plugin-svelte": "^5.0.0",
+    "@tsconfig/svelte": "^5.0.4",
+    "@types/node": "^22.0.0",
+    "prettier": "^3.10.2",
+    "prettier-plugin-svelte": "^4.2.0",
+    "svelte-check": "^4.1.0",
+    "typescript": "~5.7.2",
+    "vite": "^6.1.0",
+    "vitest": "^5.1.2"
+  }
+}

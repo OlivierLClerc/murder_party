@@ -1,0 +1,156 @@
+@font-face {
+  font-family: 'DM Sans';
+  font-style: normal;
+  font-weight: 100 1000;
+  font-display: swap;
+  src: url('/fonts/dm-sans.woff2') format('woff2');
+}
+:root {
+  font-family: 'DM Sans', 'Helvetica Neue', Arial, sans-serif;
+  color: #181817;
+  background: #f9f9f6;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  font-size: 16px;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+button,
+a,
+input,
+select,
+textarea {
+  -webkit-tap-highlight-color: transparent;
+}
+button,
+select {
+  cursor: pointer;
+}
+button {
+  color: inherit;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+a {
+  color: inherit;
+}
+button,
+input,
+select,
+textarea {
+  border-radius: 0;
+}
+:focus-visible {
+  outline: 2px solid #5b7337;
+  outline-offset: 4px;
+}
+::selection {
+  background: #d5e894;
+  color: #111;
+}
+button.primary,
+.primary {
+  background: #191918;
+  color: white;
+  border: 1px solid #191918;
+  padding: 13px 22px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  min-height: 44px;
+}
+button.primary:hover {
+  background: #35352f;
+}
+button.secondary,
+.secondary {
+  background: transparent;
+  color: #191918;
+  border: 1px solid #c9c9c0;
+  padding: 12px 20px;
+  min-height: 44px;
+  font-size: 0.875rem;
+}
+button.secondary:hover {
+  background: #eeeee7;
+}
+.field {
+  display: grid;
+  gap: 9px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  margin: 0 0 18px;
+}
+input,
+textarea,
+select {
+  color: #191918;
+  background: #fff;
+  border: 1px solid #d1d1c9;
+  min-height: 46px;
+  padding: 12px;
+  width: 100%;
+}
+textarea {
+  line-height: 1.65;
+  resize: vertical;
+}
+input[type='color'] {
+  padding: 4px;
+  width: 65px;
+}
+.error {
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: #a5312d;
+  background: #fff1ed;
+  border-left: 2px solid #a5312d;
+  padding: 12px 16px;
+}
+.muted {
+  color: #77776d;
+}
+.wordmark {
+  font-weight: 750;
+  letter-spacing: -0.075em;
+  font-size: 1.75rem;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.brand-period {
+  color: #71843d;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+  button,
+  a {
+    transition:
+      background-color 0.15s,
+      color 0.15s,
+      opacity 0.15s;
+  }
+}
