@@ -110,13 +110,11 @@ export function createSupabaseRepository(url: string, key: string): Repository {
       secrets: (r.character_secrets || [])
         .sort(byPosition)
         .map((child: Row) => ({ id: child.id, description: child.description })),
-      objectives: (r.character_objectives || [])
-        .sort(byPosition)
-        .map((child: Row) => ({
-          id: child.id,
-          description: child.description,
-          points: child.points,
-        })),
+      objectives: (r.character_objectives || []).sort(byPosition).map((child: Row) => ({
+        id: child.id,
+        description: child.description,
+        points: child.points,
+      })),
     };
   }
   async function attachmentFrom(r: Row): Promise<Attachment> {
@@ -319,13 +317,11 @@ export function createSupabaseRepository(url: string, key: string): Repository {
       if (file) {
         const compressed = await compressImage(file);
         const path = `${conversationId}/${session.user.id}/${id}.jpg`;
-        const { error } = await client.storage
-          .from('attachments')
-          .upload(path, compressed, {
-            contentType: compressed.type,
-            upsert: false,
-            cacheControl: '300',
-          });
+        const { error } = await client.storage.from('attachments').upload(path, compressed, {
+          contentType: compressed.type,
+          upsert: false,
+          cacheControl: '300',
+        });
         if (
           error &&
           !/already exists|duplicate/i.test(error.message) &&
@@ -370,7 +366,11 @@ export function createSupabaseRepository(url: string, key: string): Repository {
           timer = setTimeout(onChange, 100);
         }
       };
-      const channel = client.channel(`game:${gameId}:${crypto.randomUUID()}`);
+      // Reconcile only once Postgres Changes is ready, so messages arriving
+      // between the initial snapshot and replication startup are fetched too.
+      const channel = client.channel(`game:${gameId}:${crypto.randomUUID()}`, {
+        config: { postgres_changes_options: { wait: true, timeout: 15000 } },
+      });
       for (const table of [
         'messages',
         'message_attachments',
@@ -446,13 +446,11 @@ export function createSupabaseRepository(url: string, key: string): Repository {
       const compressed = await compressImage(file);
       const path = `${gameId}/${characterId}/${crypto.randomUUID()}.jpg`;
       value(
-        await client.storage
-          .from('portraits')
-          .upload(path, compressed, {
-            contentType: compressed.type,
-            upsert: false,
-            cacheControl: '300',
-          }),
+        await client.storage.from('portraits').upload(path, compressed, {
+          contentType: compressed.type,
+          upsert: false,
+          cacheControl: '300',
+        }),
       );
       return path;
     },

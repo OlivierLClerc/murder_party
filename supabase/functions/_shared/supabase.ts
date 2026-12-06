@@ -15,15 +15,3 @@ export async function hashCode(code: string): Promise<string> {
   );
   return Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join('');
 }
-export function generateCode(): string {
-  // 20 random bytes = 160 bits, rendered with copy-friendly separators.
-  const code = Array.from(crypto.getRandomValues(new Uint8Array(20)), (b) =>
-    b.toString(16).padStart(2, '0'),
-  )
-    .join('')
-    .toUpperCase();
-  return code.match(/.{1,5}/g)!.join('-');
-}
-export function normalizeCode(code: string): string {
-  return code.replace(/[\s-]/g, '').toUpperCase();
-}

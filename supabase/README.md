@@ -10,8 +10,10 @@ Le frontend peut être utilisé en démonstration locale sans compte externe. Ce
    ```sh
    npx supabase login
    npx supabase link --project-ref VOTRE_REFERENCE
-   npx supabase db push
+   npx supabase db push --remote
    ```
+
+   Avec la CLI actuelle, `--remote` cible le projet lié ; sans cette option, `db push` tente de joindre une base locale. Pour vérifier les migrations prévues sans les appliquer, utiliser `npx supabase db push --remote --dry-run`.
 
    La migration `migrations/202612060001_initial.sql` peut également être exécutée intégralement dans l'éditeur SQL d'un projet neuf. Elle crée les tables, les index, les politiques RLS, les fonctions transactionnelles, les buckets privés et la publication Realtime. Ne pas l'appliquer à un schéma contenant déjà des tables du même nom.
 3. Dans Authentication, désactiver la création publique de comptes et la connexion anonyme. Conserver le fournisseur email/mot de passe pour le MJ. Régler Site URL sur l'URL GitHub Pages et utiliser une durée JWT de 15 minutes. Aucune inscription ni réception d'email n'est demandée aux participants.
@@ -25,9 +27,9 @@ Le frontend peut être utilisé en démonstration locale sans compte externe. Ce
    Un origin ne contient ni chemin `/depot/`, ni slash final. Générer le secret avec un gestionnaire de mots de passe ou `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Ne pas le committer.
 
    ```sh
-   npx supabase secrets set --env-file .env.functions
-   npx supabase functions deploy access-code-login --no-verify-jwt
-   npx supabase functions deploy manage-participant --no-verify-jwt
+   npx supabase secrets set --env-file .env.functions --remote
+   npx supabase functions deploy access-code-login --remote --no-verify-jwt --use-api
+   npx supabase functions deploy manage-participant --remote --no-verify-jwt --use-api
    ```
 
    L'absence de contrôle JWT par la passerelle est intentionnelle : la première fonction établit une session, la seconde vérifie elle-même le bearer token avec `auth.getUser`, puis le rôle MJ et la propriété de la partie. Les appels sans authentification ne peuvent pas administrer de participants.
@@ -37,8 +39,14 @@ Le frontend peut être utilisé en démonstration locale sans compte externe. Ce
    node --env-file=.env.backend-test scripts/seed-backend.mjs --gm-only
    ```
 
-   Pour une partie fictive complète dans un projet de développement distinct, définir `CONFIRM_DEVELOPMENT_SEED=yes` puis lancer sans `--gm-only`. Le script crée neuf fiches, neuf participants, dix conversations et des messages Lorem Ipsum. Les codes sont enregistrés dans `.local/seed-access.json`, ignoré par Git. Ils ne sont jamais affichés par le script. Un deuxième lancement refuse de remplacer une partie du même nom.
+   Pour une partie fictive complète dans un projet de développement distinct, définir `CONFIRM_DEVELOPMENT_SEED=yes` puis lancer `npm run seed:demo`. Le script crée neuf fiches, neuf participants, dix conversations et des messages Lorem Ipsum. Les codes sont enregistrés progressivement dans `.local/seed-access.json`, ignoré par Git, et ne sont jamais affichés par le script. Un deuxième lancement reprend la partie du même nom appartenant au MJ et complète uniquement les éléments manquants ; il conserve les fiches et les codes existants. Une correspondance ambiguë arrête la reprise. Si un participant existe sans code sauvegardé localement, régénérer son code depuis l'espace MJ.
 6. Configurer le frontend avec `VITE_DEMO_MODE=false`, `VITE_SUPABASE_URL` et `VITE_SUPABASE_ANON_KEY`. Voir le README racine pour le lancement et GitHub Pages. Se connecter au MJ, créer une partie, créer les fiches et les attribuer aux participants. Le code est affiché une seule fois après création ou régénération ; le copier pour le remettre personnellement au participant.
+
+## Distinguer les deux adresses
+
+`SUPABASE_URL` dans `.env.backend-test` et `VITE_SUPABASE_URL` désignent l'API du projet : `https://REFERENCE.supabase.co`. La Site URL d'Authentication désigne le site web GitHub Pages : `https://COMPTE.github.io/DEPOT/`. Ces adresses sont différentes.
+
+Une erreur `Unexpected token '<' ... <!DOCTYPE ... is not valid JSON` pendant la création du MJ peut indiquer qu'une page HTML a été reçue à la place de l'API. Vérifier l'adresse avant de réessayer. Les scripts valident désormais l'origine avant d'envoyer les clés. Si une ancienne tentative a envoyé une clé secrète à l'adresse du site web, remplacer cette clé dans Supabase et dans le fichier local, puis révoquer l'ancienne.
 
 ## Architecture et sécurité
 
@@ -47,7 +55,7 @@ Le frontend peut être utilisé en démonstration locale sans compte externe. Ce
 - Les relations, informations confidentielles et objectifs ont leurs propres tables ordonnées. `save_character` remplace la fiche et ses sections dans une transaction. Une erreur annule la totalité de la sauvegarde.
 - `create_game` crée aussi la conversation de groupe. Le déclencheur d'ajout d'un participant crée sa conversation privée et ses appartenances. Aucune API cliente ne permet de créer une conversation privée entre joueurs.
 - `send_message` contrôle l'appartenance, dérive le vrai prénom et l'identité de l'expéditeur, puis écrit le message et son image éventuelle dans une transaction. Le même UUID client peut être renvoyé après une coupure sans produire de doublon.
-- Les codes contiennent 160 bits aléatoires. Seul leur SHA-256 est stocké dans un schéma privé, sans accès API. Le code est un secret réutilisable jusqu'à sa révocation ; le transmettre comme un mot de passe.
+- Les codes personnels contiennent 10 caractères issus d'un alphabet de 32 lettres majuscules et chiffres sans `0`, `O`, `1` ni `I`, soit 50 bits aléatoires. Seul leur SHA-256 est stocké dans un schéma privé, sans accès API. Les tentatives sont limitées côté serveur ; les anciens codes hexadécimaux longs restent acceptés. Le code est un secret réutilisable jusqu'à sa révocation ; le transmettre comme un mot de passe. Le mot de passe interne Auth, généré séparément avec 256 bits aléatoires et limité à 68 caractères pour respecter bcrypt, n'est jamais présenté au participant.
 - `access-code-login` vérifie le code côté serveur, génère un lien Auth interne, vérifie son jeton OTP sans envoyer d'email et retourne une session Supabase réelle. Le JWT conserve son mécanisme de rafraîchissement normal.
 - L'autorisation des participants est liée au `session_id` signé du JWT, enregistré côté serveur pour la génération courante du code. Révoquer ou régénérer un code supprime ces autorisations. Un ancien refresh token peut éventuellement obtenir un JWT Auth, mais son ancien `session_id` reste refusé par toutes les politiques métier, même après une nouvelle connexion légitime. Aucune modification des tables internes Auth n'est nécessaire.
 - Les tables privées ne sont pas exposées par PostgREST. Tous les RPC privilégiés sont réservés au rôle serveur. Les fonctions `security definer` fixent un `search_path` vide et vérifient explicitement l'autorisation.

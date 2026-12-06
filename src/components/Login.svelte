@@ -89,7 +89,7 @@
           {:else}<label class="field">
               Votre code personnel<input
                 class="access-input"
-                placeholder="Votre code d’accès"
+                placeholder="Votre code (10 caractères)"
                 type="password"
                 autocomplete="current-password"
                 bind:value={code}

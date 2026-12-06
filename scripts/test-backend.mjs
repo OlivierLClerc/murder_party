@@ -1,28 +1,26 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
+import { validateBackendConfig } from './lib/backend-config.mjs';
 
-for (const name of [
-  'SUPABASE_URL',
-  'SUPABASE_ANON_KEY',
-  'SUPABASE_SERVICE_ROLE_KEY',
-  'GM_EMAIL',
-  'GM_PASSWORD',
-])
-  if (!process.env[name]) throw new Error(`Variable manquante : ${name}`);
+const config = validateBackendConfig(process.env);
 if (process.env.CONFIRM_BACKEND_TEST !== 'yes')
   throw new Error('Définissez CONFIRM_BACKEND_TEST=yes uniquement pour un projet de test isolé.');
 const opts = { auth: { persistSession: false, autoRefreshToken: false } };
-const make = () => createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY, opts);
-const admin = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, opts);
+const clients = [];
+const make = (key = config.publicKey) => {
+  const client = createClient(config.url, key, opts);
+  clients.push(client);
+  return client;
+};
+const admin = make(config.serverKey);
 const gm = make(),
   alice = make(),
   bob = make(),
   anonymous = make();
 const games = [],
   users = [],
-  objects = [],
-  channels = [];
+  objects = [];
 const ok = ({ data, error }) => {
   if (error) throw new Error(error.message);
   return data;
@@ -61,11 +59,14 @@ function listen(client, conversationId, expectedId) {
   });
   // Preserve the awaited rejection without an unhandled promise if setup fails.
   void received.catch(() => {});
-  const timer = setTimeout(() => rejectReceived(new Error('Realtime non reçu après 15 s')), 15000);
-  timer.unref();
+  let timer;
   const subscribed = new Promise((resolve, reject) => {
-    const channel = client
-      .channel(`test-${randomUUID()}`)
+    client
+      .channel(`test-${randomUUID()}`, {
+        // A normal SUBSCRIBED acknowledges the socket join before Postgres Changes
+        // is necessarily ready. Wait for replication before sending the test message.
+        config: { postgres_changes_options: { wait: true, timeout: 15000 } },
+      })
       .on(
         'postgres_changes',
         {
@@ -81,11 +82,24 @@ function listen(client, conversationId, expectedId) {
           }
         },
       )
-      .subscribe((status) => {
-        if (status === 'SUBSCRIBED') resolve();
-        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') reject(new Error(status));
+      .subscribe((status, error) => {
+        if (status === 'SUBSCRIBED') {
+          timer ??= setTimeout(
+            () => rejectReceived(new Error('Realtime non reçu après 15 s de souscription active')),
+            15000,
+          );
+          timer.unref();
+          resolve();
+        }
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          clearTimeout(timer);
+          const failure = new Error(
+            `Realtime ${status}${error?.message ? ` : ${error.message}` : ''}`,
+          );
+          reject(failure);
+          rejectReceived(failure);
+        }
       });
-    channels.push([client, channel]);
   });
   return { subscribed, received };
 }
@@ -206,15 +220,13 @@ try {
   );
   assert.ok(
     (
-      await alice
-        .from('messages')
-        .insert({
-          id: randomUUID(),
-          conversation_id: group.id,
-          sender_id: pb.participant.user_id,
-          sender_name: 'Bob',
-          body: 'Usurpation',
-        })
+      await alice.from('messages').insert({
+        id: randomUUID(),
+        conversation_id: group.id,
+        sender_id: pb.participant.user_id,
+        sender_name: 'Bob',
+        body: 'Usurpation',
+      })
     ).error,
   );
   const png = Buffer.from(
@@ -272,9 +284,18 @@ try {
     'PASS : sessions Auth, code révoqué/régénéré, isolation des parties/personnages/conversations, usurpation refusée, Realtime entre deux sessions, idempotence, non-lus et image privée.',
   );
 } finally {
-  for (const [client, channel] of channels) await client.removeChannel(channel);
-  if (objects.length) await admin.storage.from('attachments').remove(objects);
-  for (const id of users) await admin.auth.admin.deleteUser(id);
-  for (const id of games) await admin.from('games').delete().eq('id', id);
-  await Promise.all([gm, alice, bob].map((client) => client.auth.signOut()));
+  try {
+    if (objects.length) await admin.storage.from('attachments').remove(objects);
+    for (const id of users) await admin.auth.admin.deleteUser(id);
+    for (const id of games) await admin.from('games').delete().eq('id', id);
+  } finally {
+    await Promise.all(
+      clients.map(async (client) => {
+        // removeChannel alone can leave the shared WebSocket heartbeat running.
+        await client.removeAllChannels();
+        await client.auth.stopAutoRefresh();
+        await client.auth.signOut({ scope: 'local' });
+      }),
+    );
+  }
 }

@@ -23,7 +23,7 @@ jwt_expiry = 900
 enable_signup = false
 
 [auth.email]
-enable_signup = false
+enabled = true
 enable_confirmations = true
 
 [storage]

@@ -1,4 +1,5 @@
-import { adminClient, anonymousClient, hashCode, normalizeCode } from '../_shared/supabase.ts';
+import { adminClient, anonymousClient, hashCode } from '../_shared/supabase.ts';
+import { isValidAccessCode, normalizeCode } from '../_shared/access-codes.ts';
 import { isUUID, preflight, readBody, reply } from '../_shared/http.ts';
 
 Deno.serve(async (request: Request) => {
@@ -33,7 +34,7 @@ Deno.serve(async (request: Request) => {
       return reply(request, { error: 'Trop de tentatives. Réessayez dans dix minutes.' }, 429);
     const body = await readBody(request);
     const code = typeof body.code === 'string' ? normalizeCode(body.code) : '';
-    if (!/^[0-9A-F]{40}$/.test(code))
+    if (!isValidAccessCode(code))
       return reply(request, { error: 'Code invalide ou révoqué.' }, 401);
     const lookup = await admin.rpc('lookup_access_code', { p_hash: await hashCode(code) });
     if (lookup.error || !lookup.data?.[0])

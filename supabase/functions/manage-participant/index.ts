@@ -1,4 +1,5 @@
-import { adminClient, generateCode, hashCode, normalizeCode } from '../_shared/supabase.ts';
+import { adminClient, hashCode } from '../_shared/supabase.ts';
+import { generateCode, generateAuthPassword, normalizeCode } from '../_shared/access-codes.ts';
 import { isUUID, must, preflight, readBody, reply } from '../_shared/http.ts';
 
 Deno.serve(async (request: Request) => {
@@ -98,7 +99,8 @@ Deno.serve(async (request: Request) => {
       await admin.auth.admin.createUser({
         email: `participant-${id}@entracte.invalid`,
         email_confirm: true,
-        password: generateCode() + generateCode(),
+        // Separate 256-bit credential; remains below Auth's 72-byte bcrypt limit.
+        password: generateAuthPassword(),
       }),
     );
     if (!account.user) throw new Error('Création du compte impossible.');
