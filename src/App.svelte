@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { repository } from './lib/repository';
   import { isAccessExpired } from './lib/errors';
-  import type { Snapshot, ConnectionState } from './lib/types';
+  import type { Snapshot } from './lib/types';
   import Login from './components/Login.svelte';
   import CharacterSheet from './components/CharacterSheet.svelte';
   import Chat from './components/Chat.svelte';
@@ -13,8 +13,8 @@
   let tab = $state<'character' | 'group' | 'private' | 'admin' | 'inbox'>('character');
   let conversationId = $state('');
   let revision = $state(0);
-  let connection = $state<ConnectionState>(navigator.onLine ? 'connecting' : 'offline');
   let request = 0;
+  let subscribedGameId = $derived(snapshot?.game?.id);
   let group = $derived(snapshot?.conversations.find((c) => c.kind === 'group'));
   let privateChat = $derived(snapshot?.conversations.find((c) => c.kind === 'private'));
   let selectedConversation = $derived(snapshot?.conversations.find((c) => c.id === conversationId));
@@ -57,16 +57,14 @@
     })();
   });
   $effect(() => {
-    const gameId = snapshot?.game?.id;
+    const gameId = subscribedGameId;
     if (!gameId) return;
     return repository.subscribe(
       gameId,
       () => {
         void refresh(gameId).catch(() => {});
       },
-      (state) => {
-        connection = state;
-      },
+      () => {},
     );
   });
   function navigate(next: typeof tab) {
@@ -102,8 +100,8 @@
 </script>
 
 {#if booting}<div class="boot">
-    <span class="wordmark">ENTRACTE<span class="brand-period">.</span></span>
-    <p>Votre espace se prépare…</p>
+    <span class="wordmark">Pumpkin'Pop</span>
+    <p>Chargement…</p>
   </div>
 {:else if !snapshot}
   <Login {repository} onLogin={loggedIn} />
@@ -128,7 +126,7 @@
           navigate(snapshot?.identity.role === 'gm' ? 'admin' : 'character');
         }}
       >
-        ENTRACTE<span class="brand-period">.</span>
+        Pumpkin'Pop
       </a>
       <nav class="main-nav" aria-label="Navigation principale">
         {#if snapshot.identity.role === 'gm'}<button
@@ -181,9 +179,7 @@
           </button>
         </div>{/if}
       {#if snapshot.identity.role === 'player'}<div class="page-meta">
-          <span>{snapshot.game?.name || 'Votre partie'}</span><span>
-            {tab === 'character' ? 'Lisez entre vos lignes.' : 'Gardez le contact.'}
-          </span>
+          <span>{snapshot.game?.name || 'Votre partie'}</span>
         </div>{/if}
       {#if tab === 'character'}
         {#if snapshot.characters[0]}<CharacterSheet character={snapshot.characters[0]} />{:else}<div
@@ -231,7 +227,6 @@
                 identity={snapshot.identity}
                 {repository}
                 {revision}
-                {connection}
                 onRead={() => {
                   void refresh().catch(() => {});
                 }}
@@ -265,7 +260,7 @@
     margin: 20px auto;
   }
   .demo-strip {
-    background: #e9eddc;
+    background: color-mix(in srgb, var(--accent) 12%, #f9f9f6);
     min-height: 30px;
     padding: 5px 5vw;
     display: flex;
@@ -354,19 +349,14 @@
     padding: 0 5vw 30px;
   }
   .page-meta {
-    display: flex;
-    justify-content: space-between;
     border-top: 1px solid #dcdcd5;
     padding-top: 18px;
     font-size: 0.66rem;
     color: #717167;
   }
-  .page-meta span:first-child {
+  .page-meta span {
     text-transform: uppercase;
     letter-spacing: 0.1em;
-  }
-  .page-meta span:last-child {
-    color: #95958b;
   }
   .retry-page {
     background: none;
@@ -411,7 +401,7 @@
     padding: 20px 14px;
   }
   .inbox-sidebar > button.selected {
-    background: #ecefe2;
+    background: color-mix(in srgb, var(--accent) 12%, #f9f9f6);
   }
   .inbox-sidebar > button > div {
     display: flex;
@@ -518,9 +508,6 @@
       border: 0;
       padding-top: 18px;
       font-size: 0.58rem;
-    }
-    .page-meta span:last-child {
-      font-size: 0.6rem;
     }
     .inbox-layout {
       display: block;

@@ -56,7 +56,7 @@ function initialState(): DemoState {
     'Emma',
   ];
   const colors = [
-    '#d5e894',
+    '#e8812e',
     '#edb9a2',
     '#b9c9de',
     '#e3b7c8',

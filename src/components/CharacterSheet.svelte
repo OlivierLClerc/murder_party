@@ -1,8 +1,9 @@
 <script lang="ts">
   import type { Character } from '../lib/types';
   import RichText from './RichText.svelte';
+  import { displayAccent } from '../lib/characters';
   let { character }: { character: Character } = $props();
-  let accent = $derived(/^#[0-9a-f]{6}$/i.test(character.accent) ? character.accent : '#d5e894');
+  let accent = $derived(displayAccent(character.accent));
 </script>
 
 <article class="character-sheet" style:--character-accent={accent}>
@@ -15,7 +16,9 @@
           fetchpriority="high"
         />
       {:else}<div class="portrait-placeholder">{character.name.slice(0, 1)}</div>{/if}
-      <figcaption><span>ENTRACTE / PROFIL</span><span>PERSONNEL & CONFIDENTIEL</span></figcaption>
+      <figcaption>
+        <span>Pumpkin'Pop / PROFIL</span><span>PERSONNEL & CONFIDENTIEL</span>
+      </figcaption>
     </figure>
     <div class="portrait-caption">
       <span>Dans la peau de</span><strong>{character.firstName || character.name}</strong>
@@ -82,7 +85,7 @@
           </li>{:else}<li class="muted">Aucun objectif renseigné.</li>{/each}
       </ul>
     </section>
-    <footer class="sheet-footer">ENTRACTE<span>La suite vous appartient.</span></footer>
+    <footer class="sheet-footer">Pumpkin'Pop</footer>
   </div>
 </article>
 
@@ -261,20 +264,12 @@
     font-weight: 600;
   }
   .sheet-footer {
-    display: flex;
-    justify-content: space-between;
-    gap: 24px;
     padding: 56px 0 40px;
     margin-top: 30px;
     border-top: 1px solid #deded9;
     font-size: 0.65rem;
     letter-spacing: 0.12em;
     font-weight: 650;
-  }
-  .sheet-footer span {
-    font-weight: 400;
-    letter-spacing: 0;
-    color: #777;
   }
   @media (min-width: 1500px) {
     .portrait-column {

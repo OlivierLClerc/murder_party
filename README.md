@@ -1,4 +1,4 @@
-# ENTRACTE
+# Pumpkin'Pop
 
 Application de murder party réutilisable, en français, avec une interface éditoriale inspirée de la référence fournie : portraits, typographie noire, fonds clairs et accents configurables. Svelte 5, TypeScript et Vite côté navigateur ; Supabase Auth, PostgreSQL, Realtime, Storage et Edge Functions côté serveur. Hébergement statique prévu sur GitHub Pages.
 

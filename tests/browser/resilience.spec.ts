@@ -9,7 +9,7 @@ async function enterPlayer(page: Page) {
 async function enterGM(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: 'Ouvrir l’espace MJ' }).click();
-  await expect(page.getByRole('heading', { name: 'En coulisses.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Administration', exact: true })).toBeVisible();
 }
 
 test('a failed local send can be retried once without duplicate persisted messages', async ({

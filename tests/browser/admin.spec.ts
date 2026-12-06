@@ -7,7 +7,7 @@ const gameSelect = (page: Page) => page.getByLabel('Partie en cours');
 async function enterAdmin(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: 'Ouvrir l’espace MJ' }).click();
-  await expect(page.getByRole('heading', { name: 'En coulisses.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Administration', exact: true })).toBeVisible();
 }
 
 test('create, rename and switch games keeps each participant list separate', async ({ page }) => {
@@ -18,7 +18,7 @@ test('create, rename and switch games keeps each participant list separate', asy
   await page.getByLabel('Nom de la nouvelle partie').fill('Soirée de vérification');
   await page.getByRole('button', { name: 'Créer la partie', exact: true }).click();
   await expect(gameSelect(page)).not.toHaveValue(firstGame);
-  await expect(page.getByRole('heading', { name: 'La liste est encore ouverte.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Aucun participant', exact: true })).toBeVisible();
   const newGame = await gameSelect(page).inputValue();
   await page.getByRole('button', { name: 'Renommer', exact: true }).click();
   await page.getByLabel('Nom de la partie', { exact: true }).fill('Soirée renommée');
@@ -55,13 +55,11 @@ test('character editor persists portrait, ordered entries and informational poin
     ctx.fillRect(0, 0, 64, 64);
     return canvas.toDataURL('image/png').split(',')[1];
   });
-  await page
-    .getByLabel('Choisir un portrait')
-    .setInputFiles({
-      name: 'portrait.png',
-      mimeType: 'image/png',
-      buffer: Buffer.from(png, 'base64'),
-    });
+  await page.getByLabel('Choisir un portrait').setInputFiles({
+    name: 'portrait.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(png, 'base64'),
+  });
 
   await page.getByRole('button', { name: '+ Ajouter une relation' }).click();
   await page.getByLabel('Personnage', { exact: true }).nth(0).fill('Relation alpha');

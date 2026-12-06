@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick, onDestroy, untrack } from 'svelte';
-  import type { Conversation, Identity, Message, Repository, ConnectionState } from '../lib/types';
+  import type { Conversation, Identity, Message, Repository } from '../lib/types';
   import {
     MESSAGE_PAGE_SIZE,
     mergeMessages,
@@ -13,14 +13,12 @@
     identity,
     repository,
     revision,
-    connection,
     onRead,
   }: {
     conversation: Conversation;
     identity: Identity;
     repository: Repository;
     revision: number;
-    connection: ConnectionState;
     onRead: () => void;
   } = $props();
   type Pending = {
@@ -238,7 +236,7 @@
 />
 <section class="chat" aria-label={conversation.title}>
   <header class="chat-header">
-    <div class="chat-symbol">{conversation.kind === 'group' ? 'E.' : 'MJ'}</div>
+    <div class="chat-symbol">{conversation.kind === 'group' ? 'P' : 'MJ'}</div>
     <div>
       <h1>
         {conversation.kind === 'group'
@@ -247,21 +245,7 @@
             ? conversation.title
             : 'Le maître du jeu'}
       </h1>
-      <p>
-        {conversation.kind === 'group'
-          ? 'Tous les participants, au même endroit.'
-          : 'Une conversation privée, en toute discrétion.'}
-      </p>
     </div>
-    <span class="connection" class:offline={connection !== 'connected'}>
-      {repository.mode === 'demo'
-        ? 'Local'
-        : connection === 'connected'
-          ? 'En direct'
-          : connection === 'offline'
-            ? 'Hors connexion'
-            : 'Reconnexion…'}
-    </span>
   </header>
   <div
     class="messages"
@@ -281,7 +265,6 @@
           {loadingOlder ? 'Chargement…' : 'Messages précédents'}
         </button>{/if}
       {#if !messages.length && !pending.length}<div class="chat-empty">
-          <span>Une page blanche.</span>
           <p>Envoyez le premier message.</p>
         </div>{/if}
       {#each messages as message, index (message.id)}
@@ -450,7 +433,7 @@
     place-items: center;
     width: 48px;
     height: 48px;
-    background: #d5e894;
+    background: var(--accent);
     font-size: 1.1rem;
     letter-spacing: -0.05em;
     font-weight: 650;
@@ -460,21 +443,7 @@
     font-size: 1.24rem;
     font-weight: 550;
     letter-spacing: -0.035em;
-    margin: 0 0 5px;
-  }
-  .chat-header p {
-    font-size: 0.75rem;
-    color: #77776d;
     margin: 0;
-  }
-  .connection {
-    margin-left: auto;
-    font-size: 0.68rem;
-    white-space: nowrap;
-    color: #4a5e31;
-  }
-  .connection.offline {
-    color: #8d5d20;
   }
   .messages {
     flex: 1;
@@ -516,7 +485,7 @@
     border-radius: 0 12px 12px 12px;
   }
   .own .bubble {
-    background: #e4edcc;
+    background: color-mix(in srgb, var(--accent) 18%, #f9f9f6);
     border-radius: 12px 0 12px 12px;
   }
   .bubble p {
@@ -552,11 +521,6 @@
     height: 100%;
     text-align: center;
     color: #818177;
-  }
-  .chat-empty span {
-    font-size: 1.8rem;
-    letter-spacing: -0.04em;
-    color: #33332f;
   }
   .chat-empty p {
     font-size: 0.85rem;
@@ -673,8 +637,8 @@
     bottom: 90px;
     left: 50%;
     transform: translateX(-50%);
-    border: 1px solid #c8d6a5;
-    background: #f3f8e6;
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, #f9f9f6);
+    background: color-mix(in srgb, var(--accent) 10%, #f9f9f6);
     padding: 12px 20px;
     font-size: 0.75rem;
     white-space: nowrap;
@@ -719,14 +683,6 @@
     .chat-header h1 {
       font-size: 1.06rem;
     }
-    .chat-header p {
-      font-size: 0.68rem;
-      max-width: 230px;
-      line-height: 1.5;
-    }
-    .connection {
-      font-size: 0.6rem;
-    }
     .chat-symbol {
       width: 40px;
       height: 40px;
@@ -770,8 +726,7 @@
     font-size: 0.8125rem;
   }
   .bubble time,
-  .day,
-  .connection {
+  .day {
     font-size: 0.75rem;
   }
   .send,
@@ -785,9 +740,6 @@
     }
     .send {
       font-size: 0.8125rem;
-    }
-    .connection {
-      font-size: 0.7rem;
     }
   }
 </style>

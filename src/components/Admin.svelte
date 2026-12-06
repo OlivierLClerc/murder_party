@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Character, Participant, Repository, Snapshot } from '../lib/types';
   import CharacterEditor from './CharacterEditor.svelte';
+  import { DEFAULT_ACCENT, displayAccent } from '../lib/characters';
 
   let {
     snapshot,
@@ -85,7 +86,7 @@
       sex: '',
       age: 25,
       portrait: '',
-      accent: '#d5e894',
+      accent: DEFAULT_ACCENT,
       context: '',
       dayOf: '',
       relations: [],
@@ -177,7 +178,7 @@
   <header class="admin-header">
     <div>
       <p class="eyebrow">Espace maître du jeu</p>
-      <h1>En coulisses.</h1>
+      <h1>Administration</h1>
       <p class="header-description">Vos participants, leurs personnages, une soirée à préparer.</p>
     </div>
     <div class="game-controls">
@@ -430,7 +431,7 @@
             {/each}
           </div>
         {:else}<div class="empty-state">
-            <h3>La liste est encore ouverte.</h3>
+            <h3>Aucun participant</h3>
             <p>Ajoutez votre premier participant et attribuez-lui un personnage.</p>
           </div>{/if}
       </section>
@@ -455,7 +456,7 @@
                   onclick={() => (editingCharacter = character)}
                   aria-label={`Modifier ${character.name}`}
                 >
-                  <div class="character-image" style:background={character.accent}>
+                  <div class="character-image" style:background={displayAccent(character.accent)}>
                     {#if character.portrait}<img
                         src={character.portrait}
                         alt={`Portrait de ${character.name}`}
@@ -509,7 +510,7 @@
             {/each}
           </div>
         {:else}<div class="empty-state">
-            <h3>Tout commence par un personnage.</h3>
+            <h3>Aucun personnage</h3>
             <p>Créez une fiche puis attribuez-la à un participant.</p>
           </div>{/if}
       </section>
@@ -530,9 +531,7 @@
               onclick={() => onOpenConversation(conversation.id)}
             >
               <span class="conversation-avatar" class:group={conversation.kind === 'group'}>
-                {conversation.kind === 'group'
-                  ? 'E.'
-                  : conversation.title.slice(0, 1).toUpperCase()}
+                {conversation.kind === 'group' ? 'P' : conversation.title.slice(0, 1).toUpperCase()}
               </span>
               <span class="conversation-text">
                 <strong>{conversation.title}</strong><span>
@@ -553,7 +552,7 @@
     {/if}
   {:else}
     <section class="empty-state">
-      <h2>Votre prochaine soirée commence ici.</h2>
+      <h2>Aucune partie</h2>
       <p>Créez une partie pour ajouter des personnages et inviter vos participants.</p>
       {#if !gameForm}<button
           type="button"
@@ -676,16 +675,16 @@
     line-height: 1.6;
   }
   .notice {
-    background: #e9efdb;
-    color: #31431a;
+    background: var(--accent-soft);
+    color: var(--accent-ink);
   }
   .code-panel {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 2rem;
-    border: 1px solid #8e9a73;
-    background: #eff4e5;
+    border: 1px solid #d6a780;
+    background: var(--accent-soft);
     padding: 1.5rem;
     margin-bottom: 2rem;
   }
@@ -695,14 +694,14 @@
   }
   .code-panel p {
     margin: 0.5rem 0 1rem;
-    color: #4a5441;
+    color: var(--accent-ink);
     font-size: 0.875rem;
     line-height: 1.6;
   }
   .code-value {
     font-family: ui-monospace, monospace;
     background: #fff;
-    border: 1px solid #b1bba0;
+    border: 1px solid #d6a780;
     max-width: 580px;
   }
   .code-actions {
@@ -747,8 +746,8 @@
     background: #e9ebe3;
   }
   .admin-nav .unread-total {
-    background: #d5e894;
-    color: #263310;
+    background: var(--accent);
+    color: #241409;
   }
   .section-title {
     display: flex;
@@ -941,19 +940,19 @@
     background: #eff1e9;
   }
   .has-unread {
-    background: #f0f3e8;
+    background: var(--accent-soft);
   }
   .conversation-avatar {
     width: 48px;
     height: 48px;
     display: grid;
     place-items: center;
-    background: #e1e5d7;
+    background: #f1e4d9;
     flex-shrink: 0;
   }
   .conversation-avatar.group {
     background: #191c16;
-    color: #e2edca;
+    color: var(--accent);
     font-weight: 600;
     font-size: 1.4rem;
   }
@@ -994,8 +993,8 @@
     display: grid;
     place-items: center;
     font-size: 0.75rem;
-    background: #d5e894;
-    color: #263310;
+    background: var(--accent);
+    color: #241409;
     font-weight: 600;
     border-radius: 50%;
     padding: 0 0.25rem;
