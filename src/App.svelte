@@ -202,9 +202,6 @@
             Réessayer
           </button>
         </div>{/if}
-      {#if snapshot.identity.role === 'player'}<div class="page-meta">
-          <span>{snapshot.game?.name || 'Votre partie'}</span>
-        </div>{/if}
       {#if tab === 'character'}
         {#if snapshot.characters[0]}<CharacterSheet character={snapshot.characters[0]} />{:else}<div
             class="empty-space"
@@ -385,16 +382,6 @@
     margin: auto;
     padding: 0 5vw 30px;
   }
-  .page-meta {
-    border-top: 1px solid #dcdcd5;
-    padding-top: 18px;
-    font-size: 0.66rem;
-    color: #717167;
-  }
-  .page-meta span {
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-  }
   .retry-page {
     background: none;
     border: 0;
@@ -565,11 +552,6 @@
     }
     .main-content {
       padding: 0 22px 100px;
-    }
-    .page-meta {
-      border: 0;
-      padding-top: 18px;
-      font-size: 0.58rem;
     }
     .inbox-layout {
       display: block;
